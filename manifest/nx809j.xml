@@ -1,31 +1,33 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Local manifest — ZTE Nubia RedMagic 11 Pro (NX809J) on Evolution X 12 (cnb / Android 17).
-  Canonical copy; install it as .repo/local_manifests/nx809j.xml.
+  EXPERIMENTAL UDC JPEG test branch ONLY; not the stable release manifest.
+  Install as .repo/local_manifests/nx809j.xml.
   (The LineageOS 23.2 / Android 16 manifest is on the nx809j-sourcedisplay branch.)
 
   Reproduce a buildable tree from scratch:
     repo init -u https://github.com/Evolution-X/manifest -b cnb   (plus the git-lfs flag: EvoX needs it)
     mkdir -p .repo/local_manifests
     curl -Lo .repo/local_manifests/nx809j.xml \
-      https://raw.githubusercontent.com/IronShing/android_device_nubia_NX809J/nx809j-evo12/manifest/nx809j.xml
+      https://raw.githubusercontent.com/austineyoung2000/android_device_nubia_NX809J/experimental/nx809j-udc-quality/manifest/nx809j.xml
     repo sync -j8
-    bash device/nubia/NX809J/patches/a17/apply-a17-patches.sh   # 8 small fixes in un-forked repos
+    bash device/nubia/NX809J/patches/a17/apply-a17-patches.sh   # includes EXPERIMENTAL UDC patch
     source build/envsetup.sh
     lunch evolution_NX809J-cp2a-userdebug      # cp2a; bp4a fails soong (non-deterministic module_sdk errors)
     export LINEAGE_BUILD=NX809J                # AFTER lunch — lunch clears it
     m -j6 systemimage systemextimage productimage odmimage   # -j6: framework-heavy, OOMs at -j12 on 48 GB
 
-  Every repo with NX809J changes is a fork pinned here, so no patch step is needed for
-  them. Only build/make, device/qcom/sepolicy{,_vndr/sm8750}, hardware/qcom-caf/common,
-  Glimpse, FaceUnlock, SecureElement and modules/Nfc are left as patches.
+  The UDC experiment is also carried as a device-tree patch on top of the pinned
+  IronShing frameworks/av branch; run the patch script after syncing. The existing
+  device/qcom/sepolicy, sepolicy_vndr/sm8750, hardware/qcom-caf/common, Glimpse,
+  FaceUnlock, SecureElement and modules/Nfc patches are unchanged.
   Branch nx809j-evo125 = everything rebased on EvoX 12.5 (cnb of 2026-12-05); the
   nx809j-evo123* and nx809j-evo12* branches of those repos are older bases, kept as they were.
 -->
 <manifest>
   <!-- ===== Device ===== -->
-  <project name="IronShing/android_device_nubia_NX809J"
-           path="device/nubia/NX809J" remote="github" revision="nx809j-evo12" />
+  <project name="austineyoung2000/android_device_nubia_NX809J"
+           path="device/nubia/NX809J" remote="github" revision="experimental/nx809j-udc-quality" />
   <!-- Prebuilt GKI kernel Image + DTB/DTBO (6.12.38, KSUN+SuSFS); no from-source kernel build -->
   <project name="IronShing/android_kernel_nubia_NX809J"
            path="device/nubia/NX809J-kernel" remote="github" revision="lineage-23" />

@@ -1,0 +1,110 @@
+From d141b4ff6121cf52a13390b45dc5d218ee103a19 Mon Sep 17 00:00:00 2001
+From: ChatGPT <noreply@openai.com>
+Date: Mon, 21 Dec 2026 11:05:15 -0500
+Subject: [PATCH] EXPERIMENTAL: NX809J UDC JPEG opt-in
+
+Match the observed NubiaCamera UDCEnhance.mode=1 still request for one explicitly selected test package. Leave RAW/YUV, previews, reprocessing, stock camera, Face Unlock and explicit vendor requests untouched. The non-persistent opt-in is empty by default.
+---
+ .../api2/CameraDeviceClient.cpp               | 86 +++++++++++++++++++
+ 1 file changed, 86 insertions(+)
+
+diff --git a/services/camera/libcameraservice/api2/CameraDeviceClient.cpp b/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
+index d2804f3..bee7d74 100644
+--- a/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
++++ b/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
+@@ -710,6 +710,92 @@ binder::Status CameraDeviceClient::submitRequestList(
+             }
+         }
+ 
++        // EXPERIMENTAL NX809J: opt-in UDC enhancement for a stock-like JPEG still
++        // request. Never touch RAW/YUV sessions or a client's explicit UDC setting.
++        // The non-persistent debug property contains exactly one test package name.
++        const auto tryExperimentalNx809jUdc = [&]() {
++            if (streaming || request.mIsReprocess || requests.size() != 1 ||
++                    mSharedMode || mInputStream.configured || mPrivilegedClient ||
++                    mCameraIdStr != "3" || mDevice->getId() != "3" ||
++                    outputStreamIds.size() != 1 || mConfiguredOutputs.size() != 2 ||
++                    physicalSettingsList.size() != 1 || request.mPhysicalCameraSettings.size() != 1 ||
++                    android::base::GetProperty("ro.product.device", "") != "NX809J") {
++                return;
++            }
++
++            const std::string pkg = getPackageName();
++            if (pkg.empty() || pkg == "com.android.camera" || pkg == "com.zte.camera" ||
++                    pkg == "co.aospa.sense" || pkg == "com.android.MGC_9_7_047" ||
++                    pkg == "org.codeaurora.snapcam" || pkg == "com.google.android.GoogleCamera" ||
++                    android::base::GetProperty("debug.nx809j.udc_experimental", "") != pkg) {
++                return;
++            }
++
++            const auto facing = mDevice->info().find(ANDROID_LENS_FACING);
++            if (facing.count != 1 || facing.data.u8[0] != ANDROID_LENS_FACING_FRONT) {
++                return;
++            }
++            auto& settings = physicalSettingsList.begin()->metadata;
++            const auto intent = settings.find(ANDROID_CONTROL_CAPTURE_INTENT);
++            if (intent.count != 1 || intent.data.u8[0] != ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE) {
++                return;
++            }
++
++            // NubiaCamera submits a single 2304x1728 JPEG output per still, with a
++            // separate PRIVATE preview stream in its session. Fail closed for any
++            // other session shape, reprocessing, RAW, YUV, HDR or video requests.
++            const int32_t targetId = outputStreamIds[0];
++            if (mConfiguredOutputs.indexOfKey(targetId) < 0) {
++                return;
++            }
++            for (size_t i = 0; i < mConfiguredOutputs.size(); i++) {
++                const int32_t streamId = mConfiguredOutputs.keyAt(i);
++                CameraDeviceBase::StreamInfo stream;
++                if (mDevice->getStreamInfo(streamId, &stream) != OK ||
++                        stream.dynamicRangeProfile !=
++                                ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP_STANDARD) {
++                    return;
++                }
++                if (streamId == targetId) {
++                    if (!stream.matchFormat(HAL_PIXEL_FORMAT_BLOB) ||
++                            !(stream.matchDataSpace(HAL_DATASPACE_V0_JFIF) ||
++                              stream.matchDataSpace(HAL_DATASPACE_JFIF)) ||
++                            stream.width != 2304 || stream.height != 1728) {
++                        return;
++                    }
++                } else if (!stream.matchFormat(HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED)) {
++                    return;
++                }
++            }
++
++            sp<VendorTagDescriptor> vendorTags;
++            auto vendorTagCache = VendorTagDescriptorCache::getGlobalVendorTagCache();
++            if (vendorTagCache != nullptr) {
++                vendorTagCache->getVendorTagDescriptor(mDevice->getVendorTagId(), &vendorTags);
++            }
++            if (vendorTags == nullptr) {
++                vendorTags = VendorTagDescriptor::getGlobalVendorTagDescriptor();
++            }
++            uint32_t tag;
++            if (vendorTags == nullptr ||
++                    CameraMetadata::getTagFromName("com.zte.chi.UDCEnhance.mode",
++                            vendorTags.get(), &tag) != OK ||
++                    vendorTags->getTagType(tag) != TYPE_INT32 || settings.exists(tag)) {
++                return;
++            }
++
++            // Verified in NubiaCamera's request/result tag trace; do not set the
++            // tag on repeating previews and do not override any explicit value.
++            const int32_t mode = 1;
++            const status_t result = settings.update(tag, &mode, 1);
++            if (result == OK) {
++                ALOGI("EXPERIMENTAL NX809J UDC: enabled for JPEG still from %s", pkg.c_str());
++            } else {
++                ALOGW("EXPERIMENTAL NX809J UDC: no change for %s (%d)", pkg.c_str(), result);
++            }
++        };
++        tryExperimentalNx809jUdc();
++
+         if (!enforceRequestPermissions(physicalSettingsList.begin()->metadata)) {
+             // Callee logs
+             return STATUS_ERROR(CameraService::ERROR_PERMISSION_DENIED,
+-- 
+2.56.1
+

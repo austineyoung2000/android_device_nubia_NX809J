@@ -32,4 +32,11 @@ apply packages/apps/Glimpse             packages_apps_Glimpse             # shar
 apply packages/apps/FaceUnlock          packages_apps_FaceUnlock          # camera2 capture (under-display camera)
 apply packages/apps/SecureElement       packages_apps_SecureElement       # absent eSE terminal never blocks main thread
 apply packages/modules/Nfc              packages_modules_Nfc              # Type-F on the eSE F route (FeliCa)
+# EXPERIMENTAL branch only: opt-in JPEG still UDC request compatibility.
+# Apply on top of IronShing/frameworks_av nx809j-evo125; never alter the upstream fork.
+apply frameworks/av                     frameworks_av                   # EXPERIMENTAL NX809J UDC
+if ! git -C "$TOP/frameworks/av" log -50 --format='%s' | grep -qxF 'EXPERIMENTAL: NX809J UDC JPEG opt-in'; then
+  echo "  !! EXPERIMENTAL UDC patch not applied; stop and inspect frameworks/av." >&2
+  exit 1
+fi
 echo "done."

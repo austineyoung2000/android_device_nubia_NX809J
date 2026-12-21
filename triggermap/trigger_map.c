@@ -494,10 +494,13 @@ static void merged_release_phys(struct merged *m) {
 // panel's slot before each slot-scoped event, because a trigger frame may have
 // moved the merged device's current slot in between, and (b) BTN_TOUCH /
 // BTN_TOOL_FINGER, which are swallowed and re-emitted as the combined state.
-static void merged_forward_panel(struct merged *m) {
+// Return -1 on terminal evdev failure so main can release all grabs and
+// let init restart with freshly enumerated devices. EAGAIN/EINTR are transient.
+static int merged_forward_panel(struct merged *m) {
     struct input_event evs[64];
     ssize_t n = read(m->panel_fd, evs, sizeof(evs));
-    if (n <= 0 || m->ufd < 0) return;
+    if (n < 0 && (errno == EAGAIN || errno == EINTR)) return 0;
+    if (n <= 0 || m->ufd < 0 || (size_t)n % sizeof(evs[0])) return -1;
     size_t cnt = (size_t)n / sizeof(evs[0]);
     for (size_t i = 0; i < cnt; i++) {
         const struct input_event *ev = &evs[i];
@@ -536,6 +539,7 @@ static void merged_forward_panel(struct merged *m) {
         }
         emit(m->ufd, ev->type, ev->code, ev->value);
     }
+    return 0;
 }
 
 static void merged_deactivate(struct merged *m, const char *why) {
@@ -632,6 +636,7 @@ int main(void) {
     // Monotonic ms at which "want_active" first dropped while the engine was up;
     // 0 = no teardown pending. See DEACTIVATE_GRACE_MS.
     long off_since = 0;
+    int exit_status = 0;
 
     for (;;) {
         if (g_stop) break;
@@ -667,7 +672,7 @@ int main(void) {
         }
         if (!merge_wanted && legacy_ufd < 0) {
             legacy_ufd = legacy_uinput_create();
-            if (legacy_ufd < 0) return 1;
+            if (legacy_ufd < 0) { exit_status = 1; goto cleanup; }
         }
 
         struct pollfd pfd[3];
@@ -678,20 +683,42 @@ int main(void) {
         if (m.active)      { pfd[nf].fd = panel_fd; pfd[nf].events = POLLIN; idx[nf] = 2;          nf++; }
 
         int pr_ = poll(pfd, nf, GATE_POLL_MS);
-        if (pr_ < 0) { if (errno == EINTR) continue; ALOGE("poll: %s", strerror(errno)); continue; }
+        if (pr_ < 0) {
+            if (errno == EINTR) continue;
+            ALOGE("poll failed: %s; restarting", strerror(errno));
+            exit_status = 1;
+            goto cleanup;
+        }
         if (pr_ == 0) continue;   // timeout: re-evaluate the gate above
 
         for (int i = 0; i < nf; i++) {
-            if (!(pfd[i].revents & (POLLIN | POLLERR | POLLHUP))) continue;
+            // A revoked/removed descriptor remains poll-ready indefinitely.
+            // Never keep polling it: release virtual contacts and kernel grabs,
+            // then let the non-oneshot init service restart with new fds.
+            if (pfd[i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+                ALOGE("input fd=%d index=%d revents=0x%x; restarting",
+                      pfd[i].fd, idx[i], (unsigned)pfd[i].revents);
+                exit_status = 1;
+                goto cleanup;
+            }
+            if (!(pfd[i].revents & POLLIN)) continue;
             if (idx[i] == 2) {
-                if (pfd[i].revents & (POLLERR | POLLHUP)) { merged_deactivate(&m, "panel gone"); continue; }
-                merged_forward_panel(&m);
+                if (merged_forward_panel(&m) < 0) {
+                    ALOGE("panel read failed; restarting");
+                    exit_status = 1;
+                    goto cleanup;
+                }
                 continue;
             }
             int is_left = (idx[i] == SLOT_LEFT);
             struct input_event evs[16];
             ssize_t n = read(pfd[i].fd, evs, sizeof(evs));
-            if (n <= 0) continue;
+            if (n < 0 && (errno == EAGAIN || errno == EINTR)) continue;
+            if (n <= 0 || (size_t)n % sizeof(evs[0])) {
+                ALOGE("SAR read failed index=%d; restarting", idx[i]);
+                exit_status = 1;
+                goto cleanup;
+            }
             size_t cnt = (size_t)n / sizeof(evs[0]);
             for (size_t k = 0; k < cnt; k++) {
                 const struct input_event *ev = &evs[k];
@@ -730,8 +757,18 @@ int main(void) {
         }
     }
 
-    merged_deactivate(&m, "exit");
-    if (legacy_ufd >= 0) { ioctl(legacy_ufd, UI_DEV_DESTROY); close(legacy_ufd); }
-    ALOGI("trigger_map exiting");
-    return 0;
+cleanup:
+    merged_deactivate(&m, exit_status ? "input failure" : "exit");
+    if (legacy_ufd >= 0) {
+        for (int t = 0; t < TRIG_SLOTS; t++) {
+            if (lg_held[t]) legacy_up(legacy_ufd, t);
+        }
+        ioctl(legacy_ufd, UI_DEV_DESTROY);
+        close(legacy_ufd);
+    }
+    if (left_fd >= 0) close(left_fd);
+    if (right_fd >= 0) close(right_fd);
+    if (panel_fd >= 0) close(panel_fd);
+    ALOGI("trigger_map exiting status=%d", exit_status);
+    return exit_status;
 }

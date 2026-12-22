@@ -10,23 +10,34 @@
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
 
-# Inherit from NX809J device
-$(call inherit-product, device/nubia/NX809J/device.mk)
+# RR full Google apps and UI options, before device and common products.
+RR_MAINTAINER := EliteDarkKaiser
+WITH_GMS := true
+TARGET_SUPPORTS_BLUR := true
+TARGET_SUPPORTS_QUICK_TAP := true
+TARGET_INCLUDE_LIVE_WALLPAPERS := true
 
-# Google apps: suppress RR's full Google tier (vendor/gms/gms_full.mk) and add back
-# only Play Store + GMS Core + GSF via gms_core.mk below.
-WITH_GMS := false
-
-## Experimental Pixel Essentials: portable UI/media only (never Pixel HALs).
-# Override with TARGET_ENABLE_RR_PIXEL_NX809J_EXPERIMENTAL=false to opt out.
+# Experimental Pixel Essentials. Keep the Nubia device identity and native HALs.
 TARGET_ENABLE_RR_PIXEL_NX809J_EXPERIMENTAL ?= true
+ifeq ($(TARGET_ENABLE_RR_PIXEL_NX809J_EXPERIMENTAL),true)
+TARGET_ENABLE_RR_PIXEL_AUDIO := true
+TARGET_ENABLE_RR_PIXEL_NETWORK := true
+TARGET_ENABLE_RR_PIXEL_INDICATORS := true
+TARGET_ENABLE_RR_PIXEL_SATURATION := true
+TARGET_ENABLE_RR_PIXEL_COLOR_PRESETS := true
+# Pixel Essentials also checks for the required Android System Intelligence package.
+TARGET_ENABLE_RR_PIXEL_LIVE_TRANSLATE := true
 $(call inherit-product-if-exists, vendor/pixel-essentials/nx809j-colors.mk)
+endif
 
-# Inherit common Resurrected Remix configuration
+# Keep the stock vibration patterns, adaptive services and panel controls separate.
+TARGET_ENABLE_RR_PIXEL_HAPTICS := false
+TARGET_ENABLE_RR_PIXEL_ADAPTIVE := false
+TARGET_ENABLE_RR_PIXEL_AUTO_HBM := false
+TARGET_ENABLE_RR_PIXEL_THERMALS := false
+
+$(call inherit-product, device/nubia/NX809J/device.mk)
 $(call inherit-product, vendor/rr/config/common_full_phone.mk)
-
-# Play Store + GMS Core + GSF
-$(call inherit-product, device/nubia/NX809J/gms_core.mk)
 
 # Android Auto: opt-in, NX809J_SHIP_AA=true
 ifeq ($(NX809J_SHIP_AA),true)

@@ -17,6 +17,11 @@ $(call inherit-product, device/nubia/NX809J/device.mk)
 # only Play Store + GMS Core + GSF via gms_core.mk below.
 WITH_GMS := false
 
+## Experimental Pixel Essentials: portable UI/media only (never Pixel HALs).
+# Override with TARGET_ENABLE_RR_PIXEL_NX809J_EXPERIMENTAL=false to opt out.
+TARGET_ENABLE_RR_PIXEL_NX809J_EXPERIMENTAL ?= true
+$(call inherit-product-if-exists, vendor/pixel-essentials/nx809j-colors.mk)
+
 # Inherit common Resurrected Remix configuration
 $(call inherit-product, vendor/rr/config/common_full_phone.mk)
 

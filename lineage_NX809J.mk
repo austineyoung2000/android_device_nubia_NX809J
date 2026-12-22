@@ -17,19 +17,6 @@ TARGET_SUPPORTS_BLUR := true
 TARGET_SUPPORTS_QUICK_TAP := true
 TARGET_INCLUDE_LIVE_WALLPAPERS := true
 
-# Keep Pixel Essentials off during NX809J bring-up. Several options default on.
-TARGET_ENABLE_RR_PIXEL_NX809J_EXPERIMENTAL := false
-TARGET_ENABLE_RR_PIXEL_AUDIO := false
-TARGET_ENABLE_RR_PIXEL_NETWORK := false
-TARGET_ENABLE_RR_PIXEL_INDICATORS := false
-TARGET_ENABLE_RR_PIXEL_SATURATION := false
-TARGET_ENABLE_RR_PIXEL_COLOR_PRESETS := false
-TARGET_ENABLE_RR_PIXEL_LIVE_TRANSLATE := false
-TARGET_ENABLE_RR_PIXEL_HAPTICS := false
-TARGET_ENABLE_RR_PIXEL_ADAPTIVE := false
-TARGET_ENABLE_RR_PIXEL_AUTO_HBM := false
-TARGET_ENABLE_RR_PIXEL_THERMALS := false
-
 $(call inherit-product, device/nubia/NX809J/device.mk)
 $(call inherit-product, vendor/rr/config/common_full_phone.mk)
 

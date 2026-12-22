@@ -10,6 +10,10 @@
 // Use the default flavor, which is what these are.
 
 android_app_import {
+    enabled: select(soong_config_variable("nx809j", "rr_full_gms"), {
+        "true": false,
+        default: true,
+    }),
     name: "MicroGGmsCore",
     apk: "prebuilt/MicroGGmsCore.apk",
     presigned: true,
@@ -38,6 +42,10 @@ android_app_import {
 }
 
 android_app_import {
+    enabled: select(soong_config_variable("nx809j", "rr_full_gms"), {
+        "true": false,
+        default: true,
+    }),
     name: "MicroGCompanion",
     apk: "prebuilt/MicroGCompanion.apk",
     presigned: true,
@@ -50,6 +58,10 @@ android_app_import {
 }
 
 android_app_import {
+    enabled: select(soong_config_variable("nx809j", "rr_full_gms"), {
+        "true": false,
+        default: true,
+    }),
     name: "MicroGGsfProxy",
     apk: "prebuilt/MicroGGsfProxy.apk",
     presigned: true,

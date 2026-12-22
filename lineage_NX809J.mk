@@ -36,6 +36,10 @@ PRODUCT_PACKAGES += NX809JTxPwrSetup
 PRODUCT_COPY_FILES += \
     device/nubia/NX809J/TxPwrSetup/users.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/sysconfig/nx809j-txpwr-setup.xml
 
+# Provide the cpuset used by the donor's init.zte.post_boot.sh.
+PRODUCT_COPY_FILES += \
+    device/nubia/NX809J/cpuset/nx809j-audio-cpuset.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/nx809j-audio-cpuset.rc
+
 # Android Auto: opt-in, NX809J_SHIP_AA=true
 ifeq ($(NX809J_SHIP_AA),true)
 $(call inherit-product, device/nubia/NX809J/android_auto.mk)

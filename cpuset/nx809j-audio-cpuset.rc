@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# Create the missing destination before charger mode or normal boot.
+# Leave membership empty. ZTE's post-boot script sets the final CPU mask.
+on init && property:ro.product.device=NX809J
+    mkdir /dev/cpuset/audio-app 0755 root root
+    copy /dev/cpuset/mems /dev/cpuset/audio-app/mems
+    copy /dev/cpuset/cpus /dev/cpuset/audio-app/cpus

@@ -17,20 +17,14 @@ TARGET_SUPPORTS_BLUR := true
 TARGET_SUPPORTS_QUICK_TAP := true
 TARGET_INCLUDE_LIVE_WALLPAPERS := true
 
-# Experimental Pixel Essentials. Keep the Nubia device identity and native HALs.
-TARGET_ENABLE_RR_PIXEL_NX809J_EXPERIMENTAL ?= true
-ifeq ($(TARGET_ENABLE_RR_PIXEL_NX809J_EXPERIMENTAL),true)
-TARGET_ENABLE_RR_PIXEL_AUDIO := true
-TARGET_ENABLE_RR_PIXEL_NETWORK := true
-TARGET_ENABLE_RR_PIXEL_INDICATORS := true
-TARGET_ENABLE_RR_PIXEL_SATURATION := true
-TARGET_ENABLE_RR_PIXEL_COLOR_PRESETS := true
-# Pixel Essentials also checks for the required Android System Intelligence package.
-TARGET_ENABLE_RR_PIXEL_LIVE_TRANSLATE := true
-$(call inherit-product-if-exists, vendor/pixel-essentials/nx809j-colors.mk)
-endif
-
-# Keep the stock vibration patterns, adaptive services and panel controls separate.
+# Keep Pixel Essentials off during NX809J bring-up. Several options default on.
+TARGET_ENABLE_RR_PIXEL_NX809J_EXPERIMENTAL := false
+TARGET_ENABLE_RR_PIXEL_AUDIO := false
+TARGET_ENABLE_RR_PIXEL_NETWORK := false
+TARGET_ENABLE_RR_PIXEL_INDICATORS := false
+TARGET_ENABLE_RR_PIXEL_SATURATION := false
+TARGET_ENABLE_RR_PIXEL_COLOR_PRESETS := false
+TARGET_ENABLE_RR_PIXEL_LIVE_TRANSLATE := false
 TARGET_ENABLE_RR_PIXEL_HAPTICS := false
 TARGET_ENABLE_RR_PIXEL_ADAPTIVE := false
 TARGET_ENABLE_RR_PIXEL_AUTO_HBM := false

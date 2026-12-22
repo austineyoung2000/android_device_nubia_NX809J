@@ -1,0 +1,16 @@
+{
+  "Profiles": [
+    {
+      "Name": "BigCluster",
+      "Actions": [
+        {
+          "Name": "JoinCgroup",
+          "Params": {
+            "Controller": "cpuset",
+            "Path": "bigcluster"
+          }
+        }
+      ]
+    }
+  ]
+}

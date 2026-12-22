@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.nubia.nx809j.txpwrsetup">
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.MANAGE_APP_OPS_MODES" />
+    <queries>
+        <package android:name="vendor.qti.data.txpwradmin" />
+    </queries>
+    <application android:allowBackup="false" android:label="NX809J TxPwr setup">
+        <receiver android:name=".BootReceiver" android:directBootAware="true"
+            android:exported="false">
+            <intent-filter android:priority="1000">
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

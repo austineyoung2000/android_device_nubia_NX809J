@@ -27,6 +27,11 @@ endif
 $(call inherit-product, device/nubia/NX809J/device.mk)
 $(call inherit-product, vendor/rr/config/common_full_phone.mk)
 
+# Stock TxPwrAdmin checks package importance on PACKAGE_ADDED.
+PRODUCT_PACKAGES += NX809JTxPwrSetup
+PRODUCT_COPY_FILES += \
+    device/nubia/NX809J/TxPwrSetup/users.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/sysconfig/nx809j-txpwr-setup.xml
+
 # Android Auto: opt-in, NX809J_SHIP_AA=true
 ifeq ($(NX809J_SHIP_AA),true)
 $(call inherit-product, device/nubia/NX809J/android_auto.mk)

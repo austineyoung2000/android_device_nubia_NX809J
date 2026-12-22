@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: Apache-2.0
+android_app {
+    name: "NX809JTxPwrSetup",
+    system_ext_specific: true,
+    certificate: "platform",
+    platform_apis: true,
+    srcs: ["BootReceiver.java"],
+}

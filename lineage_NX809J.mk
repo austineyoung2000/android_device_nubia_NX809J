@@ -17,6 +17,13 @@ TARGET_SUPPORTS_BLUR := true
 TARGET_SUPPORTS_QUICK_TAP := true
 TARGET_INCLUDE_LIVE_WALLPAPERS := true
 
+# Opt in only this RR product to the SystemUI advanced restart action.
+TARGET_SUPPORTS_REBOOT_EDL := true
+ifeq ($(TARGET_SUPPORTS_REBOOT_EDL),true)
+PRODUCT_COPY_FILES += \
+    device/nubia/NX809J/permissions/com.resurrectedremix.feature.nx809j_edl.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/com.resurrectedremix.feature.nx809j_edl.xml
+endif
+
 $(call inherit-product, device/nubia/NX809J/device.mk)
 $(call inherit-product, vendor/rr/config/common_full_phone.mk)
 

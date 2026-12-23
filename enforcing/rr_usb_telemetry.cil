@@ -1,0 +1,5 @@
+; NX809J RR EDL only. This type is declared by the stock donor vendor policy.
+; Append at packaging time to the system_ext CIL that init links with vendor.
+; BatteryService reads usb/{voltage,current}_now. The label is shared by
+; other USB attributes. No writes, relabels or changes to charging limits.
+(allow system_server vendor_sysfs_usb_supply (file (getattr open read)))

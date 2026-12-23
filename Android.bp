@@ -4,4 +4,14 @@
 //
 
 soong_namespace {
+    imports: ["hardware/qcom-caf/bootctrl"],
+}
+
+// Keep the vendor boot service from the donor. Exporting all of bootctrl
+// to Make would also install a second copy of the vendor binary.
+cc_binary {
+    name: "android.hardware.boot-service.qti.nx809j.recovery",
+    stem: "android.hardware.boot-service.qti.recovery",
+    defaults: ["android.hardware.boot-service.qti.recovery_defaults"],
+    static_libs: ["libgptutils.qti"],
 }

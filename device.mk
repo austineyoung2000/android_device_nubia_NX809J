@@ -412,7 +412,7 @@ $(call inherit-product-if-exists, vendor/nubia/NX809J/NX809J-vendor.mk)
 
 # Use Qualcomm GPT slot management in recovery, as on the donor vendor image.
 PRODUCT_PACKAGES += \
-    android.hardware.boot-service.qti.recovery
+    android.hardware.boot-service.qti.nx809j.recovery
 
 # Init
 PRODUCT_PACKAGES += \
@@ -519,7 +519,6 @@ PRODUCT_BUILD_SUPER_PARTITION := true
 
 # Soong namespaces
 PRODUCT_SOONG_NAMESPACES += \
-    hardware/qcom-caf/bootctrl \
     hardware/qcom-caf/sm8750 \
     hardware/qcom-caf/wlan \
     hardware/qcom-caf/wlan/qcwcn \

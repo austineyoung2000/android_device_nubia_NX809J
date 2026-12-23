@@ -410,9 +410,9 @@ PRODUCT_PRODUCT_PROPERTIES += \
 # Firmware (vendor blobs installed via PRODUCT_COPY_FILES in vendor mk)
 $(call inherit-product-if-exists, vendor/nubia/NX809J/NX809J-vendor.mk)
 
-# Boot control HAL — needed in recovery for OTA sideload (update_engine)
+# Use Qualcomm GPT slot management in recovery, as on the donor vendor image.
 PRODUCT_PACKAGES += \
-    android.hardware.boot-service.default_recovery
+    android.hardware.boot-service.qti.recovery
 
 # Init
 PRODUCT_PACKAGES += \
@@ -519,6 +519,7 @@ PRODUCT_BUILD_SUPER_PARTITION := true
 
 # Soong namespaces
 PRODUCT_SOONG_NAMESPACES += \
+    hardware/qcom-caf/bootctrl \
     hardware/qcom-caf/sm8750 \
     hardware/qcom-caf/wlan \
     hardware/qcom-caf/wlan/qcwcn \

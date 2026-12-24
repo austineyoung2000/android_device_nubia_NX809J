@@ -94,58 +94,84 @@ if [[ -d "$LEGACY" ]]; then
     trap 'rmdir -- "$EMPTY"' EXIT
 fi
 
-# This exact prebuilt NX809J kernel shim copies already-cleaned Bionic
-# headers. RR's rule did not declare them as sandbox inputs. Create a
-# probe-only rule, declare those three inputs and verify copied bytes.
-HEADER_BP="$SRC/vendor/rr/build/soong/Android.bp"
-HEADER_PATCH="$WORK/kernel-header-probe.bp"
-python3 - "$SRC" "$HEADER_BP" "$HEADER_PATCH" <<'PY'
-import hashlib, sys
+# NX809J has a prebuilt kernel shim, not a raw kernel source tree.
+# The original RR custom generator writes relative O= under make -C and
+# declares only a dummy output in sbox. Use a standard genrule for the
+# actual three UAPI outputs inside this private probe namespace.
+HEADER_BP="$SRC/vendor/rr/build/soong"
+HEADER_PATCH=$(mktemp -d "$WORK/kernel-header-probe.XXXXXXXX")
+cp -a "$HEADER_BP/." "$HEADER_PATCH/"
+python3 - "$SRC" "$HEADER_PATCH" <<'PY'
+import hashlib, os, re, subprocess, sys
 from pathlib import Path
 
-src, bp, patch = map(Path, sys.argv[1:])
+src, overlay = map(Path, sys.argv[1:])
 raw = (src / "device/nubia/NX809J-kernel/Makefile").read_bytes()
 blob = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
 if blob != "75484736c75e38d84050ab27c031f57ad505572a":
     sys.exit("Unexpected kernel header shim; review before applying probe-only rule: " + blob)
+
 headers = {
     "bionic/libc/kernel/uapi/asm-arm64/asm/signal.h": "asm/signal.h",
     "bionic/libc/kernel/uapi/asm-generic/signal.h": "asm-generic/signal.h",
     "bionic/libc/kernel/uapi/linux/eventpoll.h": "linux/eventpoll.h",
 }
+stage = overlay / "nx809j-probe-headers"
+stage.mkdir()
 for path, dest in headers.items():
     data = (src / path).read_bytes()
     if b"auto-generated" not in data.lower():
-        sys.exit("Review whether Bionic header is pre-cleaned: " + path)
-    print("Declared Bionic UAPI:", path, hashlib.sha256(data).hexdigest())
-    prior = src / "out/soong/.intermediates/vendor/rr/build/soong/generated_kernel_includes/gen/usr/include" / dest
-    if prior.is_file():
-        print("Existing normal output comparison:", dest,
-              "identical" if prior.read_bytes() == data else "different; review generated-header parity")
+        sys.exit("Unexpected Bionic header: " + path)
+    target = stage / "usr/include" / dest
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    print("Bionic UAPI source:", path, hashlib.sha256(data).hexdigest(), flush=True)
 
+# Apply exactly the production cleaner to fresh copies in the work directory.
+# The clean tool can access its normal Bionic/Clang dependencies outside sbox.
+env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+subprocess.run(["bash", str(src / "vendor/rr/tools/clean_headers.sh"), str(stage)],
+               cwd=src, env=env, check=True)
+for dest in headers.values():
+    data = (stage / "usr/include" / dest).read_bytes()
+    prior = src / "out/soong/.intermediates/vendor/rr/build/soong/generated_kernel_includes/gen/usr/include" / dest
+    print("Cleaned RR UAPI:", dest, hashlib.sha256(data).hexdigest(), flush=True)
+    if prior.is_file():
+        if prior.read_bytes() != data:
+            sys.exit("Production generated-header mismatch; investigate before building: " + dest)
+        print("Production header byte parity: identical", dest, flush=True)
+    else:
+        print("No prior normal output available for comparison:", dest, flush=True)
+
+# Only replace the named prebuilt-kernel generator in the private overlay.
+bp = overlay / "Android.bp"
+if bp.is_symlink():
+    sys.exit("Refusing to modify a symlink: " + str(bp))
 text = bp.read_text()
 start = text.index('lineage_generator {\n    name: "generated_kernel_includes",')
 end = text.index("\n}\n", start) + 2
 block = text[start:end]
-anchor = '    dep_files: [\n        "Makefile",'
-if block.count(anchor) != 1:
-    sys.exit("RR kernel header input declaration changed; review")
-block = block.replace(anchor, anchor + "".join('\n        "../../../' + p + '",' for p in headers))
-anchor = '         "vendor/rr/tools/clean_headers.sh $(KERNEL_BUILD_OUT_PREFIX)$(genDir))",'
-if block.count(anchor) != 1:
-    sys.exit("RR kernel header cleanup command changed; review")
-# Only this exact prebuilt shim already uses Bionic-sanitized headers.
-# Keep normal raw-kernel cleaning for other targets.
-check = ['         "if [ \\"$(TARGET_KERNEL_SOURCE)\\" = \\"device/nubia/NX809J-kernel\\" ]; then " +']
-for i, (source, dest) in enumerate(headers.items()):
-    tail = " && " if i < len(headers) - 1 else "; "
-    check.append('         "    cmp -s ' + source + ' $(KERNEL_BUILD_OUT_PREFIX)$(genDir)/usr/include/' + dest + tail + '" +')
-check.append('         "else vendor/rr/tools/clean_headers.sh $(KERNEL_BUILD_OUT_PREFIX)$(genDir); fi)",')
-block = block.replace(anchor, "\n".join(check))
-if patch.is_symlink():
-    sys.exit("Refusing to overwrite a symlink: " + str(patch))
-patch.write_text(text[:start] + block + text[end:])
-print("Prepared probe-only kernel header dependency fix:", patch)
+if 'dep_root: "$(TARGET_KERNEL_SOURCE)"' not in block or "clean_headers.sh" not in block:
+    sys.exit("RR kernel generator changed; review before applying probe")
+outputs = ["usr/include/" + dest for dest in headers.values()]
+inputs = ["nx809j-probe-headers/" + out for out in outputs]
+# Soong standard genrule maps locations to the real sandbox inputs and
+# outputs, and tracks all three output files rather than a dummy marker.
+import json
+lines = [
+    'genrule {',
+    '    name: "generated_kernel_includes",',
+    '    srcs: ' + json.dumps(inputs) + ',',
+    '    out: ' + json.dumps(outputs) + ',',
+    '    ' + re.search(r'export_include_dirs:\s*\[[^\]]+\],', block).group(),
+    '    cmd: "mkdir -p $(genDir)/usr/include/asm $(genDir)/usr/include/asm-generic $(genDir)/usr/include/linux && " +',
+]
+for i, (inp, out) in enumerate(zip(inputs, outputs)):
+    tail = ' && " +' if i < len(outputs) - 1 else '",'
+    lines.append('         "cp $(location ' + inp + ') $(location ' + out + ')' + tail)
+lines.append('}')
+bp.write_text(text[:start] + "\n".join(lines) + text[end:])
+print("Prepared probe-only standard kernel header genrule:", bp, flush=True)
 PY
 
 command -v sudo >/dev/null
@@ -165,7 +191,7 @@ cleanup() {
 trap cleanup EXIT
 mount --bind "$header_patch" "$header_bp"
 mount -o remount,bind,ro "$header_bp"
-echo "NX809J kernel header generator overlay active inside probe only."
+echo "NX809J standard kernel header genrule overlay active inside probe only."
 if [[ -n "$empty" ]]; then
     mount --bind "$empty" "$legacy"
     mount -o remount,bind,ro "$legacy"
@@ -183,6 +209,13 @@ export LINEAGE_BUILD=NX809J
 m "$2"
 ' _ "$src" "$target"
 ROOT
+if [[ "$TARGET" == vendorimage ]]; then
+    HEADER_OUT="$SRC/$OUT/soong/.intermediates/vendor/rr/build/soong/generated_kernel_includes/gen"
+    for dest in asm/signal.h asm-generic/signal.h linux/eventpoll.h; do
+        cmp "$HEADER_PATCH/nx809j-probe-headers/usr/include/$dest" "$HEADER_OUT/usr/include/$dest"
+        echo "Actual generated header byte parity: identical $dest"
+    done
+fi
 if [[ "$TARGET" == nothing ]]; then
     echo "Graph-only test complete. No vendor image, release OTA, flashing or production artifact pruning requested."
 else
@@ -273,3 +306,4 @@ print("Staging inventory is not a verification of the final filesystem, AVB, SEL
 PY
     echo "Source vendor image built. No release OTA, flashing or production artifact pruning requested."
 fi
+

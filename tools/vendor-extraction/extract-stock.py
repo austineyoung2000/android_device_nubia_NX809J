@@ -485,6 +485,21 @@ def main():
         rel = Path("vendor") / name
         require(sha(staged_vendor / "proprietary" / rel) == present[str(rel)]["sha256"],
                 "CNE JNI library changed during extraction: " + name)
+    # Avoid Soong matching a vendor-only prebuilt to the RR source
+    # system_ext module. Extract-utils MODULE= must preserve the stock stem.
+    cne_name = "libvndfwk_detect_jni_qti_nubia_vendor"
+    bp_text = (staged_vendor / "Android.bp").read_text()
+    blocks = re.findall(r"(?m)^cc_prebuilt_library_shared\s*\{\n[\s\S]*?^\}", bp_text)
+    cne_blocks = [block for block in blocks if f'name: "{cne_name}",' in block]
+    require(len(cne_blocks) == 1 and
+            'stem: "libvndfwk_detect_jni.qti",' in cne_blocks[0] and
+            '"proprietary/vendor/lib64/libvndfwk_detect_jni.qti.so"' in cne_blocks[0] and
+            not re.search(r'(?m)^    name: "libvndfwk_detect_jni\.qti",', bp_text),
+            "CNE JNI alias or stock runtime stem changed")
+    report["cne_jni_provider"] = {"module": cne_name,
+                                  "stock_install_path": "vendor/lib64/libvndfwk_detect_jni.qti.so",
+                                  "system_ext_source_module": "libvndfwk_detect_jni.qti"}
+    print("Confirmed stock CNE JNI vendor-only module alias and unchanged filename:", cne_name)
     print("Retained stock runtime configs:", len(retention["configs"]),
           "symlink declarations:", len(retention["symlinks"]),
           "CNE libraries:", len(retention["extract_utils_libraries"]), flush=True)

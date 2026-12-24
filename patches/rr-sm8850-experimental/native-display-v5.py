@@ -237,8 +237,12 @@ def make_vendor(args):
             replace_file(tree, rel, value)
         matched(before, inventory(tree), PINS)
         print("Building EROFS; preserving IDs, modes, labels, hardlinks and mtimes", flush=True)
+        # Do not pass --mount-point or --fs-config-file to Android mkfs.erofs.
+        # Either enables fs_config and can overwrite donor UID/GID/mode (e.g.
+        # the stock 11.5.6 IMS daemons). The staged tree already contains the
+        # audited donor metadata and xattrs. Keep the strict remount comparison.
         run(tools/"mkfs.erofs", "-zlz4hc,level=9", "-b4096", "--preserve-mtime",
-            "-U"+donor_uuid, "--mount-point=/vendor", candidate, tree)
+            "-U"+donor_uuid, candidate, tree)
         check(0 < candidate.stat().st_size <= donor_size, "Rebuilt vendor exceeds original partition extent")
         with candidate.open("r+b") as f:
             f.truncate(donor_size)

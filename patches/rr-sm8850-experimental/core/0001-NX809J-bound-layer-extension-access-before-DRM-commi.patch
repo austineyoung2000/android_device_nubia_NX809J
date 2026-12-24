@@ -1,0 +1,26 @@
+From cdd351696901a0aa4826603e436d69d823129f64 Mon Sep 17 00:00:00 2001
+From: IronShing <ironsingh25@gmail.com>
+Date: Thu, 16 Jul 2026 02:52:01 +0000
+Subject: [PATCH 1/2] NX809J: bound layer extension access before DRM commit
+
+Port the bounds fix from IronShing hardware_qcom-caf_sm8850_display_core commit 4f451ae710a3034465c665b6b3a20271c8f2e274. No legacy libvmmem stub or path rewrite.
+---
+ sdm/libs/dal/hw_device_drm.cpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sdm/libs/dal/hw_device_drm.cpp b/sdm/libs/dal/hw_device_drm.cpp
+index ff2f394..aeba7fc 100644
+--- a/sdm/libs/dal/hw_device_drm.cpp
++++ b/sdm/libs/dal/hw_device_drm.cpp
+@@ -1976,7 +1976,7 @@ void HWDeviceDRM::SetupAtomic(Fence::ScopedRef &scoped_ref, HWLayersInfo *hw_lay
+           drm_atomic_intf_->Perform(DRMOps::PLANE_SET_BLEND_TYPE, pipe_id, blending);
+ 
+           drm_atomic_intf_->Perform(DRMOps::PLANE_SET_COLOR_MASK_OVERRIDE, pipe_id, 0x0);
+-          if (hw_layers_info->layer_exts.size() && hw_layers_info->layer_exts.at(i).rgba_split) {
++          if (i < hw_layers_info->layer_exts.size() && hw_layers_info->layer_exts.at(i).rgba_split) {
+             DLOGI_IF(kTagDriverConfig,
+                      "RGBA Split Layer[%d] Blend(curr) = %d being set to opaque,"
+                      " rgba_split = %d",
+-- 
+2.56.1
+

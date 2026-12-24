@@ -1,0 +1,95 @@
+From b43efd0252664c5fa1ba8a3e62bb6abffd162beb Mon Sep 17 00:00:00 2001
+From: EvoX12 Spike <spike@localhost>
+Date: Mon, 24 Aug 2026 18:49:00 +0000
+Subject: [PATCH 2/2] NX809J: normalize ZTE panel refresh timing on native
+ SM8850
+
+Adapted from IronShing hardware_qcom-caf_sm8850_display_core commit 65bfda22506340568997aac118ef0e32028492c7 (original author retained). Gate by NX809J_NATIVE_DISPLAY, handle valid nanoseconds safely, retain all upstream sanitizers and normal extension composition. Do not carry experimental debug dumps or bypasses.
+---
+ sdm/libs/dal/hw_device_drm.cpp | 47 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 47 insertions(+)
+
+diff --git a/sdm/libs/dal/hw_device_drm.cpp b/sdm/libs/dal/hw_device_drm.cpp
+index aeba7fc..4129634 100644
+--- a/sdm/libs/dal/hw_device_drm.cpp
++++ b/sdm/libs/dal/hw_device_drm.cpp
+@@ -966,6 +966,20 @@ void HWDeviceDRM::InitializeConfigs() {
+   SetDisplaySwitchMode(current_mode_index_);
+ }
+ 
++#ifdef NX809J_NATIVE_DISPLAY
++// ZTE's display extension can encode a nanosecond period in DRM's Hz field.
++// Accept only a plausible period, leaving normal Hz values alone.
++static bool IsNx809jPeriod(uint32_t rate) {
++  return rate >= 1000000U && rate <= 1000000000U;
++}
++
++static uint32_t Nx809jRefreshHz(uint32_t rate) {
++  return IsNx809jPeriod(rate)
++             ? static_cast<uint32_t>((1000000000ULL + rate / 2U) / rate)
++             : rate;
++}
++#endif
++
+ DisplayError HWDeviceDRM::PopulateDisplayAttributes(uint32_t index) {
+   drmModeModeInfo mode = {};
+   sde_drm::DRMModeInfo conn_mode = {};
+@@ -999,8 +1013,18 @@ DisplayError HWDeviceDRM::PopulateDisplayAttributes(uint32_t index) {
+   display_attributes_[index].x_pixels = mode.hdisplay;
+   display_attributes_[index].y_pixels = mode.vdisplay;
+   display_attributes_[index].fps = mode.vrefresh;
++#ifdef NX809J_NATIVE_DISPLAY
++  display_attributes_[index].fps = Nx809jRefreshHz(mode.vrefresh);
++  if (display_attributes_[index].fps == 0) {
++    DLOGE("Invalid zero refresh rate for NX809J display mode");
++    return kErrorParameters;
++  }
++  display_attributes_[index].vsync_period_ns = IsNx809jPeriod(mode.vrefresh)
++      ? mode.vrefresh : UINT32(1000000000L / display_attributes_[index].fps);
++#else
+   display_attributes_[index].vsync_period_ns =
+     UINT32(1000000000L / display_attributes_[index].fps);
++#endif
+   display_attributes_[index].fsc_panel = connector_info_.fsc_panel;
+   display_attributes_[index].num_fsc_fields = connector_info_.num_fsc_fields;
+ 
+@@ -1159,6 +1183,28 @@ void HWDeviceDRM::PopulateHWPanelInfo() {
+     hw_panel_info_.dms_type = kDMSVIDNonSeamless;
+   }
+   drmModeModeInfo current_mode = connector_info_.modes[current_mode_index_].mode;
++#ifdef NX809J_NATIVE_DISPLAY
++  // Normalize each matching mode before comparing; periods have reversed ordering.
++  uint32_t current_fps = Nx809jRefreshHz(current_mode.vrefresh);
++  hw_panel_info_.min_fps = current_fps;
++  hw_panel_info_.max_fps = current_fps;
++  if (hw_panel_info_.dynamic_fps) {
++    for (const auto &candidate : connector_info_.modes) {
++      if (candidate.mode.vdisplay != current_mode.vdisplay ||
++          candidate.mode.hdisplay != current_mode.hdisplay) {
++        continue;
++      }
++      uint32_t fps = Nx809jRefreshHz(candidate.mode.vrefresh);
++      if (fps == 0) {
++        continue;
++      }
++      if (hw_panel_info_.min_fps == 0 || fps < hw_panel_info_.min_fps) {
++        hw_panel_info_.min_fps = fps;
++      }
++      hw_panel_info_.max_fps = std::max(hw_panel_info_.max_fps, fps);
++    }
++  }
++#else
+   if (hw_panel_info_.dynamic_fps) {
+     uint32_t min_fps = current_mode.vrefresh;
+     uint32_t max_fps = current_mode.vrefresh;
+@@ -1179,6 +1225,7 @@ void HWDeviceDRM::PopulateHWPanelInfo() {
+     hw_panel_info_.min_fps = current_mode.vrefresh;
+     hw_panel_info_.max_fps = current_mode.vrefresh;
+   }
++#endif
+ 
+   uint32_t transfer_time_us_min = hw_panel_info_.transfer_time_us;
+   for (uint32_t mode_index = 0; mode_index < connector_info_.modes.size(); mode_index++) {
+-- 
+2.56.1
+

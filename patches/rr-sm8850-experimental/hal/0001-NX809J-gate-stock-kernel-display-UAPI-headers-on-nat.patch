@@ -1,0 +1,66 @@
+From e16e273c6c113b643325cdcb8879d018f53c1d37 Mon Sep 17 00:00:00 2001
+From: IronShing <ironsingh25@gmail.com>
+Date: Thu, 16 Jul 2026 02:52:35 +0000
+Subject: [PATCH 1/2] NX809J: gate stock kernel display UAPI headers on native
+ SM8850
+
+Adapted from IronShing hardware_qcom-caf_sm8850_display_hal commit ca10aad8674666c62d7c61f317d4141e55ee5df7, preserving the original author. Use the native namespace, and activate the device UAPI dependency and C++ compatibility code only when qtidisplay.nx809j_native is true.
+---
+ Android.bp | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/Android.bp b/Android.bp
+index c092f44..47ef8e9 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -12,6 +12,7 @@ soong_config_module_type {
+         "llvmcov",
+         "smmu_proxy",
+         "ubwcp_headers",
++        "nx809j_native",
+         "neo"
+     ],
+     properties: [
+@@ -19,6 +20,7 @@ soong_config_module_type {
+         "enabled",
+         "srcs",
+         "header_libs",
++        "export_header_lib_headers",
+         "host_ldlibs",
+         "ldflags",
+         "native_coverage",
+@@ -115,6 +117,10 @@ qtidisplay_cc_defaults {
+         "-android-cloexec-dup",
+     ],
+     soong_config_variables: {
++        nx809j_native: {
++            cflags: ["-DNX809J_NATIVE_DISPLAY"],
++            header_libs: ["nx809j_qti_display_uapi"],
++        },
+         drmpp: {
+             cflags: ["-DPP_DRM_ENABLE"],
+         },
+@@ -284,8 +290,20 @@ qtidisplay_cc_defaults {
+     },
+ }
+ 
++// Export the device-matched DRM UAPI only for the NX809J experimental build.
++qtidisplay_cc_defaults {
++    name: "nx809j_native_display_header_defaults",
++    soong_config_variables: {
++        nx809j_native: {
++            header_libs: ["nx809j_qti_display_uapi"],
++            export_header_lib_headers: ["nx809j_qti_display_uapi"],
++        },
++    },
++}
++
+ cc_library_headers {
+     name: "display_headers",
++    defaults: ["nx809j_native_display_header_defaults"],
+     vendor: true,
+     export_include_dirs: [
+         "libqdutils",
+-- 
+2.56.1
+

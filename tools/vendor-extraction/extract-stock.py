@@ -403,6 +403,9 @@ def main():
         f.write("\n# Install RR's frozen vendor AIDL variant, not the OEM prebuilt.\n")
         for module in SOURCE_INTERFACES.values():
             f.write("PRODUCT_PACKAGES += " + module + ".vendor\n")
+        f.write("\n# Install the verified RR provider instead of a duplicate proprietary config.\n")
+        for provider in SOURCE_CONFIGS.values():
+            f.write("PRODUCT_PACKAGES += " + provider["module"] + "\n")
     report["status"] = "generated-candidate-needs-build-and-runtime-review"
     report["generated_makefiles"] = {name: sha(staged_vendor / name) for name in MAKEFILES}
     report["unresolved_direct_device_paths"] = [

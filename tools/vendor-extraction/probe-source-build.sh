@@ -47,7 +47,8 @@ stock_hash = config["sha256"]
 source_hash = hashlib.sha256(qpa.read_bytes()).hexdigest()
 print("QSPA stock XML SHA-256:", stock_hash)
 print("QSPA RR provider SHA-256:", source_hash)
-print("QSPA config comparison:", "identical" if stock_hash == source_hash else "different; review stock parity before flashing")
+assert stock_hash == source_hash, "QSPA RR provider differs from verified stock XML"
+print("QSPA stock/RR provider byte parity: identical")
 gpu = "vendor/lib64/libtensorflowlite_gpu_jni.so"
 assert gpu in report["generated_blob_sha256"]
 with (root / "proprietary" / gpu).open("rb") as f:
@@ -285,16 +286,43 @@ print("Verified stock init input; applied one-line production-compatible fix:", 
 print("Stock init fixup receipt:", str(patch) + ".json", flush=True)
 PY
 
+# Explicitly select the identical RR QSPA provider. Older generated candidates
+# omitted this package, so use a private makefile overlay without changing their
+# inventory or rebuilding the extraction. New candidates already select it.
+QSPA_MK="$MOUNTPOINT/NX809J-vendor.mk"
+QSPA_PATCH=$(mktemp "$WORK/qspa-vendor-probe.XXXXXXXX.mk")
+python3 - "$WORK" "$QSPA_PATCH" <<'PY'
+import hashlib, json, re, sys
+from pathlib import Path
+work, patch = map(Path, sys.argv[1:])
+report = json.loads((work / "inventory.json").read_text())
+mk = work / "source-root/vendor/nubia/NX809J/NX809J-vendor.mk"
+original = mk.read_bytes()
+if hashlib.sha256(original).hexdigest() != report["generated_makefiles"]["NX809J-vendor.mk"]:
+    sys.exit("Candidate vendor makefile differs from extraction receipt")
+package = b"qspa_application_packages.xml"
+lines = re.findall(rb"(?m)^PRODUCT_PACKAGES[ \t]*\+=[ \t]*qspa_application_packages\.xml[ \t]*$", original)
+if len(lines) == 1:
+    fixed = original
+elif package not in original:
+    fixed = original + b"\n# Install verified source-owned stock-equivalent QSPA config.\nPRODUCT_PACKAGES += qspa_application_packages.xml\n"
+else:
+    sys.exit("Unexpected QSPA package selection in generated vendor makefile")
+patch.write_bytes(fixed)
+print("Prepared QSPA package selection:", patch, flush=True)
+PY
+
 command -v sudo >/dev/null
 command -v unshare >/dev/null
 echo "Building target $TARGET with isolated output: $OUT"
 echo "The existing vendor directory and legacy GPU JNI provider are only overlaid within a private mount namespace."
-sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" "$HEADER_BP" "$HEADER_PATCH" "$DEVICE_BP" "$DEVICE_PATCH" "$INIT_TARGET" "$INIT_PATCH" <<'ROOT'
+sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" "$HEADER_BP" "$HEADER_PATCH" "$DEVICE_BP" "$DEVICE_PATCH" "$INIT_TARGET" "$INIT_PATCH" "$QSPA_MK" "$QSPA_PATCH" <<'ROOT'
 set -euo pipefail
-src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10} header_bp=${11} header_patch=${12} device_bp=${13} device_patch=${14} init_target=${15} init_patch=${16}
+src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10} header_bp=${11} header_patch=${12} device_bp=${13} device_patch=${14} init_target=${15} init_patch=${16} qspa_mk=${17} qspa_patch=${18}
 mount --bind "$candidate" "$mountpoint"
 mount -o remount,bind,ro "$mountpoint"
 cleanup() {
+    umount "$qspa_mk" || true
     umount "$init_target" || true
     umount "$device_bp" || true
     umount "$header_bp" || true
@@ -311,6 +339,9 @@ echo "NX809J stock HIDL metadata active inside probe only."
 mount --bind "$init_patch" "$init_target"
 mount -o remount,bind,ro "$init_target"
 echo "NX809J init vendor RC compatibility overlay active inside probe only."
+mount --bind "$qspa_patch" "$qspa_mk"
+mount -o remount,bind,ro "$qspa_mk"
+echo "NX809J stock-equivalent QSPA provider selected inside probe only."
 if [[ -n "$empty" ]]; then
     mount --bind "$empty" "$legacy"
     mount -o remount,bind,ro "$legacy"
@@ -331,6 +362,15 @@ ROOT
 if [[ "$TARGET" == vendorimage ]]; then
     cmp "$INIT_PATCH" "$SRC/$OUT/target/product/NX809J/$INIT_REL"
     echo "Installed init.vendor.rc matches verified production-compatible fix."
+    python3 - "$WORK" "$SRC/$OUT/target/product/NX809J/vendor/etc/qspa_application_packages.xml" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+work, installed = map(Path, sys.argv[1:])
+expected = json.loads((work / "inventory.json").read_text())["source_config_replacements"]["vendor/etc/qspa_application_packages.xml"]["sha256"]
+if not installed.is_file() or installed.is_symlink() or hashlib.sha256(installed.read_bytes()).hexdigest() != expected:
+    sys.exit("Installed QSPA config is missing or differs from verified stock")
+print("Installed QSPA config matches stock:", expected)
+PY
     HEADER_OUT="$SRC/$OUT/soong/.intermediates/vendor/rr/build/soong/generated_kernel_includes/gen"
     for dest in asm/signal.h asm-generic/signal.h linux/eventpoll.h; do
         cmp "$HEADER_PATCH/nx809j-probe-headers/usr/include/$dest" "$HEADER_OUT/usr/include/$dest"

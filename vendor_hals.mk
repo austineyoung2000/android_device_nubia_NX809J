@@ -15,65 +15,20 @@ PRODUCT_PACKAGES += \
     vendor.qti.hardware.memtrack-service \
     vendor.qti.hardware.vibrator.service
 
-# ============================================================================
-# DISPLAY HALs — ALL-STOCK (2026-07-11). The source composer + stock SDM hybrid
-# is impossible: the ABI seam (source libsdmclient::GetExtendedDisplay needs
-# source libsdmutils; stock libsdmdal is the ONLY DAL that drives SM8850 SDE)
-# SIGILLs the composer. So ship the STOCK composer/allocator/demura binaries
-# (cc_prebuilt_binary prefer:true in Android.bp) coherent with the stock SDM
-# (libsdmcore/dal/utils/client prefer:true) + stock snapalloc-impl. The binaries'
-# DT_NEEDED interface libs (composer3-V4, common-V2, mapper@*, ...) build FROM
-# SOURCE and are pulled via their shared_libs; the 3 versions with NO source
-# module (aiqe-V3, composer3-V1, config-V13) are prebuilt in Android.bp.
-#
-# composer_version=stock DISABLES the qcom-caf source composer module (see its
-# Android.bp enabled: gate). The source composer can't coexist with stock SDM libs
-# (it would link both config-V12/aiqe-V2/composer3-V4 from source AND config-V13/
-# aiqe-V3/composer3-V1 from the stock libsdm* -> "multiple versions of the same
-# aidl_interface"). We ship the stock composer binary (prefer:true prebuilt) instead.
+# Native SM8850 V5: source selection for this product, tested with the hybrid
+# stock-derived Android 16 vendor. The final UPDATE replaces exactly the eight
+# display files in the vendor contract, not the whole source-built vendor image.
 $(call soong_config_set,qtidisplay,composer_version,v3_4)
 $(call soong_config_set,qtidisplay,default,true)
-# Native RR SM8850 patches are gated to this experimental NX809J product.
 $(call soong_config_set,qtidisplay,nx809j_native,true)
+$(call inherit-product, vendor/nubia/NX809J/native-display-v5.mk)
+
+# Compile-time services and dependencies. The hybrid runtime keeps donor
+# allocator, demura, snapalloc, mapper, proprietary extension and interface libs.
 PRODUCT_PACKAGES += \
     vendor.qti.hardware.display.allocator-service \
-    vendor.qti.hardware.display.composer-service \
-    vendor.qti.hardware.display.demura-service
-
-# snap allocator impl (dlopen'd by composer/allocator GrallocSnapHelper) — fixes SF createClient stall
-PRODUCT_PACKAGES += \
+    vendor.qti.hardware.display.demura-service \
     vendor.qti.hardware.display.snapalloc-impl
-
-# ============================================================================
-# (superseded) STOCK PREBUILT @4 stack notes retained below for history.
-# DISPLAY HALs — use the STOCK PREBUILT @4 stack (not source).
-# The qcom-caf/sm8750 composer source maxes out at composer3 @3 (v3_3: its V4 path
-# is an unimplemented abstract AidlComposerClient), and Android 16's framework compat
-# matrix (FCM 202504) requires composer3 >= @4. So a clean m dist source-build fails
-# check_vintf: "composer3@3 is deprecated; requires at least 4". The stock prebuilt
-# composer/allocator/demura advertise @4 and match the validated super runtime, so we
-# ship those (prebuilt binaries + init.rc + @4 vintf fragment + coherent QTI lib stack,
-# all defined in vendor/nubia/NX809J/Android.bp). The prebuilts live in the nubia soong
-# namespace, so their lib names don't collide with the qcom-caf source modules.
-# NOTE (2026-07-06): allocator + demura build FROM SOURCE (they ship their own init .rc +
-# vintf and their versions satisfy the FCM). ONLY composer is a same-name prefer:true
-# prebuilt in Android.bp (source composer is composer3 @2; Android 16 requires @4). The
-# earlier all-prebuilt trio (prefer:true) stripped allocator/demura's .rc -> composer's
-# display never armed -> boot hang at logo. Requesting the canonical names here: composer
-# resolves to the @4 prebuilt (prefer), allocator/demura resolve to source.
-# ALL THREE display services = pure source (coherent with the source libsdm* stack, which
-# exports sdm::IsExtendedRange). composer_version=v4 pins the source composer to the new v4
-# AIDL impl (v3_3 methods getDisplayConfigurations/notifyExpectedPresent PLUS the composer3 @4
-# delta getLuts/getMaxLayerPictureProfiles/startHdcpNegotiation added in
-# hardware/qcom-caf/sm8750/display/hal/composer). This makes AidlComposerClient a concrete @4
-# implementation so it satisfies FCM 202504 (composer3 >= @4) and no longer needs the stock
-# prebuilt composer — the whole display trio is now source-coherent (fixes the runtime
-# "createClient: Unable to get snap helper" ABI seam from mixing stock @4 composer + source alloc).
-# (history) The source-composer build (composer_version=v4 + source composer/allocator/
-# demura) is removed — the stock binaries above supersede it. Interface libs that DO have
-# a source module (composer3-V4, common-V2, mapper@*, ...) must NOT be prebuilt (vendor-only
-# prebuilt collides: "partition is different"); only the 3 versions with no source module
-# (aiqe-V3, composer3-V1, config-V13) are prebuilt in Android.bp.
 
 # ============================================================================
 # Missing vendor libs (2026-07-12): boot reached zygote+system_server (display +

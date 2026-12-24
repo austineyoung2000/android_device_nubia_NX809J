@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Resurrected Remix Android 17 — NX809J native SM8850 experiment.
+  Resurrected Remix Android 17 — NX809J native SM8850 V5 (phone-tested display baseline).
   Replace the old NX809J-only local manifest; do not load both.
   Only SM8850 core/HAL are replaced by audited RR-based NX809J forks.
-  Native SM8750 and RR's native SM8850 interface remain untouched.
-  Keep the known-good stock-derived Android 16 vendor/ODM/DLKM images.
+  Native SM8750 stays untouched; pin RR's tested native SM8850 interface.
+  Hybrid UPDATE replaces eight files in the known-good stock-derived A16 vendor.
+  ODM, DLKM and remaining vendor files retain the donor baseline.
 -->
 <manifest>
   <project name="austineyoung2000/android_device_nubia_NX809J"
@@ -12,14 +13,17 @@
   <project name="IronShing/android_kernel_nubia_NX809J"
            path="device/nubia/NX809J-kernel" remote="github" revision="lineage-23" />
   <project name="austineyoung2000/android_vendor_nubia_NX809J"
-           path="vendor/nubia/NX809J" remote="github" revision="nx809j-rr17-display-exp" />
-  <!-- Native paths; reviewed RR-based compatibility commits, pinned for the first test. -->
+           path="vendor/nubia/NX809J" remote="github" revision="d5f6a68b434f3bf5bb44ce472045091c3197d724" upstream="refs/heads/nx809j-rr17-display-exp" />
+  <!-- Native paths; reviewed RR-based compatibility commits, pinned to validated V5. -->
   <remove-project name="hardware_qcom-caf_sm8850_display_core" />
   <project name="austineyoung2000/hardware_qcom-caf_sm8850_display_core"
            path="hardware/qcom-caf/sm8850/display/core" remote="github"
-           revision="ce3014087166cd1ed53d34e4dfcd9a723ba4ee9c" upstream="refs/heads/rr-17.0-nx809j-display-exp" groups="qcom" />
+           revision="cd41ca0ccf7e562901193bcd2adaadfa43fb8e50" upstream="refs/heads/rr-17.0-nx809j-zte-exp" groups="qcom" />
   <remove-project name="hardware_qcom-caf_sm8850_display_hal" />
   <project name="austineyoung2000/hardware_qcom-caf_sm8850_display_hal"
            path="hardware/qcom-caf/sm8850/display/hal" remote="github"
-           revision="ed633c0f2284ae858b8cde5f880faab419711b9b" upstream="refs/heads/rr-17.0-nx809j-display-exp" groups="qcom" />
+           revision="5d4394810ea68c75cbe29b29f8f79b80f036e87a" upstream="refs/heads/rr-17.0-nx809j-zte-exp" groups="qcom" />
+  <extend-project name="LineageOS/android_vendor_qcom_opensource_display-intf"
+                  path="hardware/qcom-caf/sm8850/display/intf"
+                  revision="70a4f1221f36758cb22595470571fcee5b976561" />
 </manifest>

@@ -1,27 +1,23 @@
-# NX809J native RR SM8850 compatibility experiment
+# NX809J native RR SM8850 V5
 
-**Experimental, not yet compiled or boot-tested.** NX809J runs Android 17 RR atop a stock-derived Android 16 vendor/ODM/DLKM set. This branch activates reviewed ZTE-specific source fixes on RR's own SM8850 generation without changing stock proprietary files. It must not be flashed just because the source checks pass.
+**The V5 display baseline was built and successfully tested on the physical RedMagic 11 Pro.** Integration into the normal RR build/UPDATE pipeline is new and must be tested with the next full build. This is not an all-source vendor conversion.
 
-## Active source revisions
+| Project | Pinned revision |
+|---|---|
+| RR-based display_core | cd41ca0ccf7e562901193bcd2adaadfa43fb8e50 |
+| RR-based display_hal | 5d4394810ea68c75cbe29b29f8f79b80f036e87a |
+| RR native display_intf (LineageOS) | 70a4f1221f36758cb22595470571fcee5b976561 |
 
-| Project | Official RR base | Pinned test commit |
-|---|---|---|
-| display_core | 6722f487e0556a646f8609a1c528fd7605bc8144 | ce3014087166cd1ed53d34e4dfcd9a723ba4ee9c |
-| display_hal | eefc5bc45bd1c1c7719451db359f99e611b1ea54 | ed633c0f2284ae858b8cde5f880faab419711b9b |
-| display_intf | RR's LineageOS pin (unchanged by this branch) | RR manifest |
+Preserve the original authorship and the ZTE compatibility patches in the hardware forks, including the source/stock ABI fixes. No SM8750 display project is replaced. The device-specific Soong configuration selects the SM8850 family, matching kernel UAPI and ZTE compatibility path.
 
-Both forks contain exactly two port commits on top of RR, with IronShing and EvoX12 Spike as the original Git authors. The ported files match the locally verified patch outputs. The original IronShing trees and personal RR stable branches are not changed. The SM8750 projects remain RR's native ones. The device-specific `qtidisplay.nx809j_native=true` Soong gate enables the matching stock kernel UAPI and timing fixes in the source modules. Sanitizers and normal extension composition are retained.
+## Build and UPDATE
 
-## First build
+1. Sync this device branch and update the existing NX809J local manifest using the checked-in manifest (or run `python3 device/nubia/NX809J/patches/rr-sm8850-experimental/install-v5-manifest.py .repo/local_manifests/zz-nx809j-rr17.xml` from the source root). The helper saves a backup outside the XML glob and preserves unrelated entries. Never load both NX809J manifests.
+2. Sync the device, kernel, vendor and both SM8750/SM8850 display project groups; do not force-sync away local work. Run `bash device/nubia/NX809J/patches/rr-sm8850-experimental/check-native-build.sh`.
+3. Install the matching updated `nx809j` and `nx809j-ota` from the maintainer's build-script repository. Run `nx809j` normally. The build requests the source modules in vendor's native-display-v5.mk and the OTA host tools. The new OTA entrypoint auto-detects V5, and the build helper explicitly requires V5 UPDATE.
+4. The host builder stages the normal RR system/product/system_ext and original donor vendor/ODM/DLKM. The device's native-display-v5.py verifies the vendor contract, checks the exact SHA256 of all eight compiled SM8850 outputs and the matching installed VENDOR entries from target-files. It reconstructs a temporary copy of the pinned stock-derived Android 16 vendor from those source outputs. It preserves Android metadata, compares every filesystem entry (except recorded symlink mode normalization to 0777), and verifies all other files/partition hashes. Only reconstruction uses sudo; signing stays under the normal build account.
+5. The OTA builder requires VINTF checks, signs the full A/B UPDATE with the existing RR release key and verifies payload signatures and every target partition. Output: `*-NATIVE-SM8850-V5-UPDATE.zip`, SHA256, partition report, and display reconstruction receipt. No flashing or data wipe is performed by the build. Older EDL kits are retained as fallback. The EDL staging folder is **not** a V5 EDL package.
 
-1. In a separate RR test checkout if possible, back up the current NX809J-only local manifest. Replace it with `manifest/nx809j-rr17.xml`; never load both. Preserve unrelated local manifests and personal RR patches.
-2. Run a normal repo sync; do not use forced sync to replace an existing project containing local work.
-3. Run `bash device/nubia/NX809J/patches/rr-sm8850-experimental/check-native-build.sh`. This verifies both pinned commits, file hashes, the native namespace, and the device UAPI header module.
-4. Use the same lunch target as your working RR build and run `m nothing`. Then attempt the display source module directories with `mmm hardware/qcom-caf/sm8850/display/core/sdm/libs/dal hardware/qcom-caf/sm8850/display/hal/composer`. Capture failures and confirm actual source-built output in Soong intermediates; a prebuilt selected in place of a source module is not a successful source compile.
-5. Build the usual RR system images only after the graph and source checks pass. Save build logs and the known-good vendor/ODM/DLKM hashes.
+The exact V5 binary hashes intentionally stop the build-to-OTA pipeline if an upstream/toolchain change alters the display binaries. Re-audit/retest before updating that contract. A passing preflight or compiled module is not sufficient evidence of a working phone display. Do not replace the entire vendor partition with a raw source-built vendor.img.
 
-## Important runtime and OTA distinction
-
-The current super packaging script deliberately uses existing stock-derived vendor, ODM and DLKM inputs, not the newly compiled vendor.img. Therefore a system-only build cannot exercise the new source composer and SDM code if it keeps the existing vendor display files. Actual runtime testing requires an explicitly verified, coherent display replacement on a copy of that vendor baseline; first inspect compiled binaries, their dynamic dependencies, exported/undefined symbols, interface versions, and VINTF. Do not switch isolated SDM libraries or run the disabled legacy source-display conversion. Do not flash a generic source-built OTA or build vendor.img: neither is the validated stock-derived package. A flashable update ZIP needs a separately verified target partition set, compatible signing/recovery and slot/snapshot handling. Preserve the working ROM as a fallback.
-
-The original authored patch series and publication helper are kept for reproducibility; the patched revisions are now published, so the helper need not be rerun. No build or device test has been performed yet.
+Runtime retains the donor allocator, mapper, SnapAlloc, demura, proprietary SDM extension, ZTE interfaces and the rest of the stock-derived A16 vendor. Donor ODM, DLKM, static boot chain, and vbmeta bytes remain unchanged; this does not restore AVB integrity for the modified vendor. CLEAN and EDL V5 packages are not part of this validated UPDATE path.

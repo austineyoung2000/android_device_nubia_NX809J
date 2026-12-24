@@ -24,10 +24,11 @@ for chip in ("sm8750", "sm8850"):
                 else "LineageOS/android_vendor_qcom_opensource_display-intf")
         expected[f"hardware/qcom-caf/{chip}/display/{part}"] = (name, None)
 expected.update({
-    "hardware/qcom-caf/sm8850/display/core": ("austineyoung2000/hardware_qcom-caf_sm8850_display_core", "ce3014087166cd1ed53d34e4dfcd9a723ba4ee9c"),
-    "hardware/qcom-caf/sm8850/display/hal": ("austineyoung2000/hardware_qcom-caf_sm8850_display_hal", "ed633c0f2284ae858b8cde5f880faab419711b9b"),
+    "hardware/qcom-caf/sm8850/display/core": ("austineyoung2000/hardware_qcom-caf_sm8850_display_core", "cd41ca0ccf7e562901193bcd2adaadfa43fb8e50"),
+    "hardware/qcom-caf/sm8850/display/hal": ("austineyoung2000/hardware_qcom-caf_sm8850_display_hal", "5d4394810ea68c75cbe29b29f8f79b80f036e87a"),
     "device/nubia/NX809J": ("austineyoung2000/android_device_nubia_NX809J", "nx809j-rr17-display-exp"),
-    "vendor/nubia/NX809J": ("austineyoung2000/android_vendor_nubia_NX809J", "nx809j-rr17-display-exp"),
+    "vendor/nubia/NX809J": ("austineyoung2000/android_vendor_nubia_NX809J", "d5f6a68b434f3bf5bb44ce472045091c3197d724"),
+    "hardware/qcom-caf/sm8850/display/intf": ("LineageOS/android_vendor_qcom_opensource_display-intf", "70a4f1221f36758cb22595470571fcee5b976561"),
     "device/nubia/NX809J-kernel": ("IronShing/android_kernel_nubia_NX809J", "lineage-23"),
 })
 errors = []
@@ -39,7 +40,7 @@ for path, (name, rev) in expected.items():
         errors.append(f"{path}: expected revision {rev}; got {matches[0].get('revision')}")
 if errors:
     raise SystemExit("\n".join(errors))
-print("Effective manifest: native display paths, pinned patched RR forks and NX809J test branches.")
+print("Effective manifest: native display paths, pinned V5 native SM8850 sources and NX809J vendor contract.")
 PY
 for path in hardware/qcom-caf/{sm8750,sm8850}/display/{core,hal,intf} device/nubia/NX809J vendor/nubia/NX809J; do
     [[ "$(git -C "$path" rev-parse --show-toplevel)" == "$(cd "$path" && pwd -P)" ]] || {
@@ -51,12 +52,14 @@ for path in hardware/qcom-caf/{sm8750,sm8850}/display/{core,hal,intf} device/nub
     fi
 done
 # Verify the actual checked-out commits, not just the declared manifest.
-[[ "$(git -C hardware/qcom-caf/sm8850/display/core rev-parse HEAD)" == "ce3014087166cd1ed53d34e4dfcd9a723ba4ee9c" ]]
-[[ "$(git -C hardware/qcom-caf/sm8850/display/hal rev-parse HEAD)" == "ed633c0f2284ae858b8cde5f880faab419711b9b" ]]
+[[ "$(git -C hardware/qcom-caf/sm8850/display/core rev-parse HEAD)" == "cd41ca0ccf7e562901193bcd2adaadfa43fb8e50" ]]
+[[ "$(git -C hardware/qcom-caf/sm8850/display/hal rev-parse HEAD)" == "5d4394810ea68c75cbe29b29f8f79b80f036e87a" ]]
 [[ "$(git -C hardware/qcom-caf/sm8850/display/core rev-parse HEAD:sdm/libs/dal/hw_device_drm.cpp)" == "4129634547e73729e041892698f45c6ecc874286" ]]
 [[ "$(git -C hardware/qcom-caf/sm8850/display/hal rev-parse HEAD:Android.bp)" == "47ef8e924f46e72c4b1e5e921b5d1049fa251b62" ]]
 [[ "$(git -C hardware/qcom-caf/sm8850/display/hal rev-parse HEAD:composer/AidlComposerClient.cpp)" == "82f34afb380d2e4b66f44c076a20791f009b9bdc" ]]
-for p in hardware/qcom-caf/sm8850/display/{core,hal}; do
+[[ "$(git -C hardware/qcom-caf/sm8850/display/intf rev-parse HEAD)" == "70a4f1221f36758cb22595470571fcee5b976561" ]]
+[[ "$(git -C vendor/nubia/NX809J rev-parse HEAD)" == "d5f6a68b434f3bf5bb44ce472045091c3197d724" ]]
+for p in hardware/qcom-caf/sm8850/display/{core,hal,intf}; do
     [[ -z "$(git -C "$p" status --porcelain --untracked-files=no)" ]] || {
         echo "STOP: unexpected tracked changes in $p" >&2; exit 1;
     }
@@ -67,5 +70,6 @@ grep -Eq '^ *hardware/qcom-caf/sm8850[[:space:]]' device/nubia/NX809J/device.mk
 grep -Eq '"hardware/qcom-caf/sm8850"' vendor/nubia/NX809J/Android.bp
 grep -Eq '^TARGET_USES_PREBUILT_VENDOR_SEPOLICY[[:space:]]*:=[[:space:]]*true' device/nubia/NX809J/BoardConfig.mk
 grep -Eq '^UM_6_12_FAMILY[[:space:]]*:?=[[:space:]].*\bcanoe\b' hardware/qcom-caf/common/qcom_defs.mk
-echo "Patched native SM8850 preflight passed. Next: lunch, m nothing, then compile the display source."
-echo "Keep the same stock-derived vendor/ODM/DLKM images; this script does not validate or flash images."
+test -f vendor/nubia/NX809J/native-display-v5.json
+grep -Fq 'inherit-product, vendor/nubia/NX809J/native-display-v5.mk' device/nubia/NX809J/vendor_hals.mk
+echo "Native SM8850 V5 source preflight passed. OTA builder must verify all eight source binaries, donor metadata and final payload."

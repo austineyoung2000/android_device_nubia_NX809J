@@ -35,4 +35,10 @@ The extractor uses the current LineageOS-style `extract-files.py` and its fixups
 
 Compare generated Soong/makefiles and `unresolved_direct_device_paths` against the original vendor and device rules. Reconcile custom init/VINTF attachments, file paths, source-built overrides, module renames, dependencies, firmware symlinks, policy/metadata, and existing ODM/kernel/DLKM contract. Keep V5 source hashes fixed and verify vendor hardware/performance components including `gameperfd` and `redmagic_hw_arm.rc`. The current production preflight intentionally rejects unvalidated branch revisions; do not loosen it or run the normal hybrid builder to test a source vendor. The next phase is a source-built vendor target-files audit and a separately labeled signed UPDATE only after those gates pass. See the vendor branch's firmware/11.5.6/source-extraction.md for the complete hardware review.
 
-Known limitation: the first full extract-utils generation passed on the maintainer PC before manual-copy preservation was added. A new generation with the manual-copy receipts, full source-built vendor build and runtime validation remain outstanding. Synthetic inventory/parser tests cannot establish runtime or ABI compatibility.
+The maintainer's V4 generation passed with 2,874 generated entries, 114 byte-identical manual stock inputs and zero missing/unresolved paths. This confirms extraction, not final vendor install parity.
+
+## Static parity audit
+
+Run `tools/vendor-extraction/audit-generated.py` with the RR checkout, the same experimental device snapshot used by the extractor, the completed extraction work directory, the exact production vendor commit and a new external review directory. It rechecks generated file digests and produces makefile diffs, module/copy/package deltas, literal copy conflict candidates, V5 metadata checks, symlink inventories and unlisted runtime/hardware review lists. It never changes the checkout. It is a heuristic static review, not a complete Soong parser or a build gate. The production BoardConfig still assumes stock vendor SELinux policy; the source-built image needs a separate SELinux, filesystem metadata, VINTF and installed file audit before flashing.
+
+Known limitation: the full source-built vendor build and runtime validation remain outstanding.

@@ -1,4 +1,4 @@
-name: Build NX809J
+name: Legacy LineageOS NX809J build (not RR V5)
 
 # Self-hosted CI for the RedMagic 11 Pro (NX809J) LineageOS 23.2 port.
 # Runs on a self-hosted runner on the build machine (where the ~268 GB tree lives) —
@@ -52,6 +52,14 @@ jobs:
       LC_ALL: C
 
     steps:
+      - name: Reject native RR V5 builds
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_NAME" == "nx809j-rr17-display-exp" || -f "$LINEAGE/device/nubia/NX809J/patches/rr-sm8850-experimental/native-display-v5.py" ]]; then
+            echo "::error::Legacy LineageOS packaging cannot build an RR native SM8850 V5 UPDATE. Use the maintainer's nx809j / nx809j-ota helpers."
+            exit 1
+          fi
+
       - name: Environment
         run: |
           echo "tree=$LINEAGE  lunch=$LUNCH"

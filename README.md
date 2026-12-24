@@ -4,6 +4,27 @@ Device tree for **Resurrected Remix (RR) 17 / Android 17** on the REDMAGIC 11 Pr
 
 This branch, `nx809j-rr17`, integrates the **native SM8850 V5 display stack** into RR. It replaces the previous SM8850-at-SM8750 display arrangement with RR-based native SM8850 repositories while preserving compatibility with the stock-derived Android 16 vendor. The default runtime vendor is REDMAGIC OS 11.5.6 MR1 GB (July 9, 2026), with the same eight source-built V5 binaries.
 
+## Experimental recovery input fix
+
+This test branch, `nx809j-rr17-recovery-input-exp`, is based on the primary
+11.5.6 native V5 tree. It changes only recovery-specific initialization, not
+the donor images, kernel, Android display stack, Settings or vendor overlay.
+
+Physical key events and Synaptics touchscreen events were verified on real
+hardware after loading the missing existing ramdisk modules manually.
+`init.recovery.qcom.rc` now loads the SPI controller, Qualcomm PON and PMIC key
+drivers in early-init and allows bounded time for touch registration before
+the recovery UI starts. The GPIO Nubia switch driver was not required for
+the three navigation keys. The Synaptics firmware reflash warning observed
+during testing did not prevent input; no firmware file is added.
+
+**Status:** live input driver test passed; automatic initialization and UI
+navigation in a newly built recovery still require testing. Build only
+`m recoveryimage`; inspect the resulting image with the normal
+`nx809j-ota --recovery-only` helper. Keep a tested recovery image for rollback.
+Do not merge into `nx809j-rr17` until the new recovery passes its cold-boot
+button, touch, ADB and fastbootd tests.
+
 ## Device and build information
 
 | | |

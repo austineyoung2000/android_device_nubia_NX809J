@@ -17,7 +17,7 @@ DBASE="dff363861f078874ce2ced50b74090463f843791"
     { echo "Extraction must remain outside the RR checkout" >&2; exit 1; }
 
 python3 - "$WORK" <<'PY'
-import hashlib, json, sys
+import hashlib, json, re, sys
 from pathlib import Path
 work = Path(sys.argv[1])
 report = json.loads((work / "inventory.json").read_text())
@@ -25,6 +25,13 @@ assert report["status"] == "generated-candidate-needs-build-and-runtime-review"
 assert not report["missing"] and not report["direct_copy_missing"] and not report["unresolved_direct_device_paths"]
 assert report["preserved_build_selections"]["module_properties"]["libtensorflowlite_jni_nubia_vendor"]["overrides"] == ["libtensorflowlite_jni"]
 root = work / "source-root/vendor/nubia/NX809J"
+usb = "vendor/lib64/android.hardware.usb-V3-ndk.so"
+assert report["source_interface_replacements"][usb]["module"] == "android.hardware.usb-V3-ndk"
+assert not (root / "proprietary" / usb).exists()
+source = Path("hardware/interfaces/usb/aidl/Android.bp").read_text()
+assert re.search(r'vendor_available:\s*true', source)
+assert re.search(r'version:\s*"3"', source) and re.search(r'frozen:\s*true', source)
+print("Verified RR source USB AIDL V3 is frozen and vendor-available.")
 for f, expected in report["generated_makefiles"].items():
     assert hashlib.sha256((root / f).read_bytes()).hexdigest() == expected, f
 print("Verified generated makefiles and recorded build selections.")

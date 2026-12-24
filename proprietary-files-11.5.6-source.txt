@@ -2965,7 +2965,7 @@ vendor/etc/seccomp_policy/qspm.policy
 vendor/etc/vintf/manifest/vendor.qti.qspmhal-service.xml
 vendor/etc/vintf/manifest/vendor.zte.acoustic-service.xml
 vendor/firmware/syna_hbp_firmware.img
-vendor/lib64/android.hardware.usb-V3-ndk.so
+# android.hardware.usb-V3-ndk.so is built by RR's frozen USB AIDL V3 interface; no duplicate prebuilt.
 vendor/lib64/libSourceSeparationSubgraph.so
 vendor/lib64/libZteTouchAlgo.so
 vendor/lib64/libdenoise_network_qnn.so

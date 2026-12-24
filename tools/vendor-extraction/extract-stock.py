@@ -16,6 +16,11 @@ RECIPE = Path("firmware/11.5.6/vendor-delta.json")
 CONTRACT = Path("native-display-v5.json")
 CANDIDATE = Path("proprietary-files-11.5.6-source.txt")
 MAKEFILES = ("Android.bp", "Android.mk", "BoardConfigVendor.mk", "NX809J-vendor.mk")
+# A frozen VINTF interface already provided by RR's hardware/interfaces.
+# Preserve stock provenance, but let Soong own its vendor variant.
+SOURCE_INTERFACES = {
+    Path("vendor/lib64/android.hardware.usb-V3-ndk.so"): "android.hardware.usb-V3-ndk",
+}
 
 def require(condition, message):
     if not condition:
@@ -210,6 +215,8 @@ def main():
     direct = direct_copy_rules(device)
     require(not set(direct).intersection(blobs), "Manual copy targets overlap extract-utils targets")
     require(not set(direct).intersection(v5), "Manual copy targets overlap source-built V5")
+    require(not set(SOURCE_INTERFACES).intersection(set(blobs) | set(direct) | v5),
+            "Stock source-owned interface would compete with a build target")
     out.mkdir(parents=True)
     images = out / "images"
     images.mkdir()
@@ -243,6 +250,13 @@ def main():
                     and entry.get("sha256") == sha(dump / src),
                     "Earlier dump lacks a verified matching source: " + str(src)
                     + " (run a fresh extraction instead)")
+        # Earlier V4 receipts list USB as a generated blob; later receipts
+        # list it separately as a source-owned comparison input.
+        for src in SOURCE_INTERFACES:
+            entry = previous.get("source_interface_replacements", {}).get(str(src), recorded.get(str(src), {}))
+            require(regular(dump, src) and entry.get("sha256") == sha(dump / src),
+                    "Earlier dump lacks a verified source-owned interface: " + str(src)
+                    + " (run a fresh extraction instead)")
         recorded_direct = previous.get("direct_copy_present", {})
         for src in direct:
             entry = recorded_direct.get(str(src), {})
@@ -265,7 +279,12 @@ def main():
         for p in sorted(direct) if regular(dump, p)
     }
     direct_missing = sorted(str(p) for p in direct if str(p) not in direct_present)
-    selected = set(blobs.values()) | v5 | set(direct)
+    source_interfaces = {
+        str(p): {"source": str(p), "module": module, "install_package": module + ".vendor", "sha256": sha(dump / p)}
+        for p, module in SOURCE_INTERFACES.items() if regular(dump, p)
+    }
+    require(len(source_interfaces) == len(SOURCE_INTERFACES), "Missing stock source-owned interface comparison input")
+    selected = set(blobs.values()) | v5 | set(direct) | set(SOURCE_INTERFACES)
     stock_unlisted = []
     for base, dirs, files in os.walk(dump / "vendor", followlinks=False):
         for name in files + [d for d in dirs if (Path(base) / d).is_symlink()]:
@@ -280,6 +299,7 @@ def main():
     report = {
         "direct_device_makefile_references": direct_review,
         "direct_copy_present": direct_present, "direct_copy_missing": direct_missing,
+        "source_interface_replacements": source_interfaces,
         "unresolved_direct_device_paths": sorted(direct_review),
         "input_sha256": expected["sha256"], "device": "NX809J",
         "candidate_entries": len(blobs), "present": present, "missing": missing,
@@ -331,6 +351,11 @@ def main():
                 "Extraction did not generate " + name)
     for p in v5:
         require(not (staged_vendor / "proprietary" / p).exists(), "Unexpected V5 prebuilt " + str(p))
+    for p, module in SOURCE_INTERFACES.items():
+        path = staged_vendor / "proprietary" / p
+        require(not path.exists() and not path.is_symlink(), "Unexpected source interface prebuilt " + str(p))
+        require(not re.search(r'(?m)^    name: "' + re.escape(module) + r'",', (staged_vendor / "Android.bp").read_text()),
+                "Unexpected source interface module " + module)
     # Existing device PRODUCT_COPY_FILES rules own these destinations.
     # Keep the raw source files outside proprietary-files.txt, so extract-utils
     # does not generate competing install rules or apply ELF fixups to them.
@@ -351,6 +376,9 @@ def main():
     mk = staged_vendor / "NX809J-vendor.mk"
     with mk.open("a") as f:
         f.write("\n# Preserve source-built V5 targets.\n$(call inherit-product, vendor/nubia/NX809J/native-display-v5.mk)\n")
+        f.write("\n# Install RR's frozen vendor AIDL variant, not the OEM prebuilt.\n")
+        for module in SOURCE_INTERFACES.values():
+            f.write("PRODUCT_PACKAGES += " + module + ".vendor\n")
     report["status"] = "generated-candidate-needs-build-and-runtime-review"
     report["generated_makefiles"] = {name: sha(staged_vendor / name) for name in MAKEFILES}
     report["unresolved_direct_device_paths"] = [
@@ -363,6 +391,7 @@ def main():
     }
     dump_json(out / "inventory.json", report)
     print("Preserved production build selections:", report["preserved_build_selections"])
+    print("Source-owned interfaces (stock comparison receipts):", source_interfaces)
     print(f"Preserved {len(direct_hashes)} byte-identical manual stock sources; unresolved direct paths: 0")
     print("Generated candidate:", staged_vendor)
     print("Do NOT replace the production vendor or flash a build yet. Review generated rules and missing runtime paths first.")

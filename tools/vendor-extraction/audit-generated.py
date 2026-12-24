@@ -201,6 +201,7 @@ def main():
         "module_property_change_counts": property_changes.most_common(),
         "module_flag_transitions": dict(flag_changes),
         "preserved_build_selections": inv.get("preserved_build_selections"),
+        "source_interface_replacements": inv.get("source_interface_replacements", {}),
         "modem_bindgen_literal_copy": allcopy.get("vendor/lib64/libmodem_device_ids_bindgen.dylib.so", []),
         "modem_bindgen_module_candidates": sorted(p for p in newmods if "modem_device_ids_bindgen" in p),
         "anonymous_blueprint_blocks_changed": oldanon != newanon,

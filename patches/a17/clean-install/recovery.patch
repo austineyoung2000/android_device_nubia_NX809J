@@ -1,0 +1,305 @@
+--- a/Android.bp
++++ b/Android.bp
+@@ -60,8 +60,24 @@
+     ],
+ }
+ 
++soong_config_module_type {
++    name: "rr_nx809j_recovery_cc",
++    module_type: "cc_defaults",
++    config_namespace: "nx809j_ota",
++    bool_variables: ["require_snapshots"],
++    properties: ["cflags"],
++}
++
++rr_nx809j_recovery_cc {
++    name: "rr_nx809j_recovery_defaults",
++    soong_config_variables: {
++        require_snapshots: { cflags: ["-DRR_NX809J_CLEAN"] },
++    },
++}
++
+ recovery_cc_defaults {
+     name: "recovery_defaults",
++    defaults: ["rr_nx809j_recovery_defaults"],
+ 
+     soong_config_variables: {
+         recovery_api_version: {
+--- a/install/install.cpp
++++ b/install/install.cpp
+@@ -17,6 +17,12 @@
+ #include "install/install.h"
+ 
+ #include <ctype.h>
++#ifdef RR_NX809J_CLEAN
++#include <linux/fs.h>
++#include <sys/ioctl.h>
++#include <openssl/sha.h>
++#include <libsnapshot/snapshot.h>
++#endif
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <inttypes.h>
+@@ -308,6 +314,115 @@
+   return payload_properties;
+ }
+ 
++#ifdef RR_NX809J_CLEAN
++// Only signed RR clean packages use this entry. Earlier recoveries look for
++// payload.bin and stop before launching update_engine.
++static bool nx_handoff = false;
++
++bool NxCleanPending() {
++  return nx_handoff;
++}
++
++static bool NxEnvironment() {
++  using android::base::GetProperty;
++  const auto slot = GetProperty("ro.boot.slot_suffix", "");
++  return GetProperty("ro.product.device", "") == "NX809J" &&
++         GetProperty("ro.boot.product.vendor.sku", "") == "canoe" &&
++         GetProperty("ro.boot.verifiedbootstate", "") == "orange" &&
++         android::base::GetBoolProperty("ro.virtual_ab.enabled", false) &&
++         (slot == "_a" || slot == "_b");
++}
++
++static bool NxFirmware(const std::map<std::string, std::string>& metadata) {
++  // Compare both slots of firmware that the RR payload does not replace.
++  for (const std::string name : {"modem_a", "modem_b", "dsp_a", "dsp_b"}) {
++    const auto path = "/dev/block/by-name/" + name;
++    android::base::unique_fd fd(open(path.c_str(), O_RDONLY | O_CLOEXEC));
++    uint64_t size = 0;
++    if (fd.get() < 0 || ioctl(fd.get(), BLKGETSIZE64, &size) < 0 ||
++        size != (name[0] == 'm' ? 367001600ULL : 77594624ULL)) {
++      PLOG(ERROR) << "NX809J firmware inaccessible or unexpected size " << path;
++      return false;
++    }
++    SHA256_CTX ctx;
++    SHA256_Init(&ctx);
++    std::vector<uint8_t> buffer(1024 * 1024);
++    while (size) {
++      size_t len = std::min<uint64_t>(buffer.size(), size);
++      if (!android::base::ReadFully(fd.get(), buffer.data(), len)) return false;
++      SHA256_Update(&ctx, buffer.data(), len);
++      size -= len;
++    }
++    uint8_t digest[SHA256_DIGEST_LENGTH];
++    SHA256_Final(digest, &ctx);
++    std::string hash;
++    for (auto byte : digest) hash += android::base::StringPrintf("%02x", static_cast<unsigned>(byte));
++    if (hash != get_value(metadata, "rr-base-" + name)) {
++      LOG(ERROR) << "NX809J 11.0.18 GB mismatch " << name;
++      return false;
++    }
++  }
++  return true;
++}
++
++static bool NxConfirm(Device* device, bool target) {
++  auto ui = device->GetUI();
++  ui->ShowText(true);
++  return ui->ShowMenu({"NX809J RR CLEAN INSTALL", "Requires 11.0.18 GB firmware.",
++                       "Erases apps, accounts and internal storage.",
++                       "Back up first. Do not interrupt."},
++                      {" Cancel", target ? " Merge and erase all data" : " Stage clean install"},
++                      0, true, std::bind(&Device::HandleMenuKey, device, std::placeholders::_1,
++                                         std::placeholders::_2)) == 1;
++}
++
++static bool NxIdle() {
++  auto sm = android::snapshot::SnapshotManager::New();
++  if (!sm) return false;
++  auto mount = sm->EnsureMetadataMounted();
++  std::string state;
++  return mount && mount->HasDevice() &&
++      android::base::ReadFileToString("/metadata/ota/state", &state) &&
++      (state.empty() || state == "none") &&
++      sm->GetUpdateState() == android::snapshot::UpdateState::None &&
++      access("/metadata/ota/snapshots", R_OK | X_OK) == 0 &&
++      access("/metadata/ota/snapshot-boot", F_OK) != 0 && errno == ENOENT &&
++      access("/metadata/ota/allow-forward-merge", F_OK) != 0 && errno == ENOENT;
++}
++
++bool NxCompleteClean(Device* device, const std::string& reason) {
++  using android::snapshot::UpdateState;
++  const auto slot = android::base::GetProperty("ro.boot.slot_suffix", "");
++  if (!NxEnvironment() || reason != "nx809j_clean_v1" + slot) return false;
++  auto ui = device->GetUI();
++  {
++    auto sm = android::snapshot::SnapshotManager::New();
++    if (!sm) return false;
++    auto mount = sm->EnsureMetadataMounted();
++    std::string source;
++    if (!mount || !mount->HasDevice() ||
++        !android::base::ReadFileToString("/metadata/ota/snapshot-boot", &source) ||
++        source != (slot == "_a" ? "_b" : "_a") ||
++        access("/metadata/ota/allow-forward-merge", F_OK) != 0) return false;
++    const auto state = sm->GetUpdateState();
++    if (state != UpdateState::Unverified && state != UpdateState::Merging) return false;
++    if (!NxConfirm(device, true)) return false;
++    ui->SetEnableReboot(false);
++    ui->Print("NX809J clean merge in progress. Do not interrupt.\n");
++    if (!sm->CreateLogicalAndSnapshotPartitions("/dev/block/by-name/super", 20s)) return false;
++    if (state == UpdateState::Unverified && !sm->InitiateMerge()) return false;
++    if (sm->ProcessUpdateState() != UpdateState::MergeCompleted ||
++        !sm->UnmapAllSnapshots()) return false;
++  }
++  // Never let ordinary recovery replay a destructive command after a power cut.
++  std::string error;
++  if (!clear_bootloader_message(&error)) return false;
++  if (!WipeData(device)) return false;
++  ui->Print("NX809J clean install complete. Data formatted.\n");
++  return true;
++}
++#endif
++
+ bool SetUpAbUpdateCommands(const std::string& package, ZipArchiveHandle zip, int status_fd,
+                            std::vector<std::string>* cmd) {
+   CHECK(cmd != nullptr);
+@@ -321,7 +436,12 @@
+ 
+   static constexpr const char* AB_OTA_PAYLOAD = "payload.bin";
+   ZipEntry64 payload_entry;
++#ifdef RR_NX809J_CLEAN
++  if (FindEntry(zip, "rrclean.bin", &payload_entry) != 0 &&
++      FindEntry(zip, AB_OTA_PAYLOAD, &payload_entry) != 0) {
++#else
+   if (FindEntry(zip, AB_OTA_PAYLOAD, &payload_entry) != 0) {
++#endif
+     LOG(ERROR) << "Failed to find " << AB_OTA_PAYLOAD;
+     return false;
+   }
+@@ -408,6 +528,23 @@
+   bool has_metadata = ReadMetadataFromPackage(zip, &metadata);
+ 
+   const bool package_is_ab = has_metadata && get_value(metadata, "ota-type") == OtaTypeToString(OtaType::AB);
++#ifdef RR_NX809J_CLEAN
++  ZipEntry64 clean_entry, regular_entry;
++  const bool clean = FindEntry(zip, "rrclean.bin", &clean_entry) == 0;
++  if (clean || package_is_ab) {
++    auto props = ExtractPayloadProperties(zip);
++    const bool wipe = props.find("POWERWASH=1") != std::string::npos;
++    if (clean != wipe || clean != (get_value(metadata, "ota-wipe") == "yes") ||
++        (clean && (!package_is_ab || clean_entry.method != 0 ||
++                   FindEntry(zip, "payload.bin", &regular_entry) == 0 ||
++                   get_value(metadata, "rr-clean") != "NX809J-11.0.18-GB-v1" ||
++                   get_value(metadata, "pre-device") != "NX809J" ||
++                   !NxEnvironment() || !NxIdle()))) {
++      ui->Print("NX809J clean package, unlocked state or snapshot preflight failed.\n");
++      return INSTALL_ERROR;
++    }
++  }
++#endif
+   if (package_is_ab && !IsCancelUpdateSafe(device)) {
+     if (!IsCancelUpdateSafe(device)) {
+       if (!ask_to_cancel_ota(device)) {
+@@ -481,6 +618,15 @@
+     return INSTALL_ERROR;
+   }
+ 
++#ifdef RR_NX809J_CLEAN
++  if (clean) {
++    ui->Print("Checking 11.0.18 GB modem and DSP on both slots...\n");
++    if (!NxFirmware(metadata) || !NxConfirm(device, false)) {
++      ui->Print("Firmware check failed or clean install cancelled.\n");
++      return INSTALL_ERROR;
++    }
++  }
++#endif
+   ReadSourceTargetBuild(metadata, log_buffer);
+ 
+   // The updater in child process writes to the pipe to communicate with recovery.
+@@ -643,6 +789,13 @@
+   }
+   if (package_is_ab) {
+     ab_package_installed = true;
++#ifdef RR_NX809J_CLEAN
++    if (clean) {
++      nx_handoff = true;
++      ui->Print("Clean package staged. Rebooting to destination recovery for confirmation.\n");
++      return INSTALL_REBOOT_RECOVERY;
++    }
++#endif
+     PerformPowerwashIfRequired(zip, device);
+     if (!ui->IsSideloadAutoReboot() && ask_to_ab_reboot(device)) {
+       return INSTALL_REBOOT_RECOVERY;
+@@ -664,6 +817,11 @@
+   // Verify package.
+   if (!verify_package(package, ui)) {
+     log_buffer->push_back(android::base::StringPrintf("error: %d", kZipVerificationFailure));
++#ifdef RR_NX809J_CLEAN
++    ZipEntry64 entry;
++    auto zip = package->GetZipArchiveHandle();
++    if (FindEntry(zip, "rrclean.bin", &entry) == 0) return INSTALL_CORRUPT;
++#endif
+     if (!ui->IsTextVisible() || !ask_to_continue_unverified(ui->GetDevice())) {
+         return INSTALL_CORRUPT;
+     }
+--- a/install/include/install/install.h
++++ b/install/include/install/install.h
+@@ -27,6 +27,11 @@
+ #include "otautil/package.h"
+ #include "recovery_ui/device.h"
+ #include "recovery_ui/ui.h"
++
++#ifdef RR_NX809J_CLEAN
++bool NxCleanPending();
++bool NxCompleteClean(Device* device, const std::string& reason);
++#endif
+ 
+ enum InstallResult {
+   INSTALL_SUCCESS,
+--- a/install/adb_install.cpp
++++ b/install/adb_install.cpp
+@@ -123,6 +123,9 @@
+   // Calling stat() on this magic filename signals the FUSE to exit.
+   struct stat st;
+   stat(FUSE_SIDELOAD_HOST_EXIT_PATHNAME, &st);
++#ifdef RR_NX809J_CLEAN
++  if (*result == INSTALL_REBOOT_RECOVERY && NxCleanPending()) return std::make_pair(true, should_continue);
++#endif
+   return std::make_pair(*result == INSTALL_SUCCESS, should_continue);
+ }
+ 
+--- a/recovery.cpp
++++ b/recovery.cpp
+@@ -920,6 +920,22 @@
+   // overridden to a different reboot target per user request.
+   Device::BuiltinAction next_action = shutdown_after ? Device::SHUTDOWN : Device::REBOOT;
+ 
++#ifdef RR_NX809J_CLEAN
++  const auto nx_reason = device->GetReason().value_or("");
++  if (android::base::StartsWith(nx_reason, "nx809j_clean_v1")) {
++    ui->ShowText(true);
++    bool ok = NxCompleteClean(device, nx_reason);
++    ui->SetEnableReboot(true);
++    if (!ok) {
++      ui->Print("Clean install incomplete. No success recorded. Powering off.\n");
++      copy_logs(true);
++      sleep(8);
++    }
++    volmgr->unmountAll();
++    volmgr->stop();
++    return ok ? Device::REBOOT : Device::SHUTDOWN;
++  }
++#endif
+   if (update_package != nullptr) {
+     // It's not entirely true that we will modify the flash. But we want
+     // to log the update attempt since update_package is non-NULL.
+@@ -1070,6 +1086,16 @@
+     }
+   }
+ 
++#ifdef RR_NX809J_CLEAN
++  if (NxCleanPending()) {
++    // Preserve the non-destructive target-specific BCB reason across this reboot.
++    copy_logs(true);
++    volmgr->unmountAll();
++    volmgr->stop();
++    sync();
++    return Device::REBOOT_RECOVERY;
++  }
++#endif
+   // Save logs and clean up before rebooting or shutting down.
+   FinishRecovery(ui);
+ 

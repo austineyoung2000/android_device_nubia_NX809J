@@ -1,0 +1,29 @@
+--- a/Android.bp
++++ b/Android.bp
+@@ -725,6 +725,7 @@
+ cc_binary {
+     name: "update_engine_sideload",
+     defaults: [
++        "nx809j_ota_defaults",
+         "ue_defaults",
+         "update_metadata-protos_exports",
+         "libupdate_engine_boot_control_exports",
+--- a/aosp/hardware_android.cc
++++ b/aosp/hardware_android.cc
+@@ -226,8 +226,16 @@
+ bool HardwareAndroid::SchedulePowerwash() {
+   LOG(INFO) << "Scheduling a powerwash to BCB.";
+   string err;
++#if defined(NX809J_REQUIRE_SNAPSHOTS) && defined(_UE_SIDELOAD)
++  // Only the destination recovery can confirm the merge and authorize formatting.
++  const auto slot = android::base::GetProperty("ro.boot.slot_suffix", "");
++  if (slot != "_a" && slot != "_b") return false;
++  const string reason = string("--reason=nx809j_clean_v1") + (slot == "_a" ? "_b" : "_a");
++  if (!update_bootloader_message({reason}, &err)) {
++#else
+   if (!update_bootloader_message({"--wipe_data", "--reason=wipe_data_from_ota"},
+                                  &err)) {
++#endif
+     LOG(ERROR) << "Failed to update bootloader message: " << err;
+     return false;
+   }

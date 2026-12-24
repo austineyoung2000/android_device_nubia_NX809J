@@ -265,7 +265,20 @@ def generate_runtime(stage, dump, retention):
             mk_add.append("PRODUCT_COPY_FILES += vendor/nubia/NX809J/stock-runtime/" +
                           name + ":$(TARGET_COPY_OUT_VENDOR)/" + name)
     source_rfs = {}
+    source_cne_link = {}
     for name, target in sorted(retention["symlinks"].items()):
+        if name == "app/CneApp/lib/arm64/libvndfwk_detect_jni.qti_vendor.so":
+            # The failed graph already had an owner for this CNE app link.
+            # Keep that existing selection, not a second install module.
+            # Do not change the separate stock JNI library selection.
+            require(target == "/vendor/lib64/libvndfwk_detect_jni.qti_vendor.so",
+                    "Unexpected stock CNE link target")
+            source_cne_link[name] = {
+                "module": "CneApp.libvndfwk_detect_jni.qti_vendor_symlink",
+                "provider": "vendor/qcom/opensource/core-utils-vendor/fwk-detect/Android.bp",
+                "target": target,
+            }
+            continue
         if name.startswith("rfs/"):
             # These exact destinations are implemented by RR/LineageOS
             # hardware/qcom-caf/common. Verify the real source modules and
@@ -285,7 +298,7 @@ def generate_runtime(stage, dump, retention):
         mk_add.append("PRODUCT_PACKAGES += " + module)
     bp.write_text(bp_text + "".join(bp_add))
     mk.write_text(mk_text + "\n".join(mk_add) + "\n")
-    return source_rfs
+    return source_rfs, source_cne_link
 
 
 def main():
@@ -542,10 +555,12 @@ def main():
         f.write("\n# RR owns vendor variant of the CNE JNI library; keep stock companion.\n")
         for provider in SOURCE_RUNTIME_LIBRARIES.values():
             f.write("PRODUCT_PACKAGES += " + provider["module"] + ".vendor\n")
-    report["source_rfs_symlink_providers"] = generate_runtime(staged_vendor, dump, retention)
-    require(len(report["source_rfs_symlink_providers"]) == 84,
-            "Unexpected RFS source provider inventory")
-    print("Selected existing RR RFS link modules:", len(report["source_rfs_symlink_providers"]), flush=True)
+    report["source_rfs_symlink_providers"], report["source_cne_symlink_provider"] = generate_runtime(staged_vendor, dump, retention)
+    require(len(report["source_rfs_symlink_providers"]) == 84 and
+            len(report["source_cne_symlink_provider"]) == 1,
+            "Unexpected source link provider inventory")
+    print("Existing RR RFS link modules:", len(report["source_rfs_symlink_providers"]),
+          "existing CNE link:", len(report["source_cne_symlink_provider"]), flush=True)
     for name in retention["extract_utils_libraries"]:
         rel = Path("vendor") / name
         require(sha(staged_vendor / "proprietary" / rel) == present[str(rel)]["sha256"],

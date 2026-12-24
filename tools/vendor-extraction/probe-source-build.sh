@@ -115,6 +115,26 @@ for name, info in source_rfs.items():
     assert not re.search(r'(?m)^\s*installed_location:\s*"' + re.escape(name) + r'",\s*$', generated_bp)
     assert "PRODUCT_PACKAGES += " + info["module"] + "\n" in generated_mk
 print("Verified 84 existing RR common RFS providers and stock-equivalent default targets.")
+cne_link_path = "app/CneApp/lib/arm64/libvndfwk_detect_jni.qti_vendor.so"
+cne_links = report["source_cne_symlink_provider"]
+assert cne_links == {cne_link_path: {
+    "module": "CneApp.libvndfwk_detect_jni.qti_vendor_symlink",
+    "provider": "vendor/qcom/opensource/core-utils-vendor/fwk-detect/Android.bp",
+    "target": retention["symlinks"][cne_link_path],
+}}
+cne_link = cne_links[cne_link_path]
+cne_bp = Path(cne_link["provider"]).read_text()
+cne_blocks = re.findall(r"(?m)^install_symlink\s*\{\n[\s\S]*?^\}", cne_bp)
+cne_matches = [b for b in cne_blocks if 'name: "' + cne_link["module"] + '",' in b]
+assert len(cne_matches) == 1
+assert 'vendor: true,' in cne_matches[0]
+assert 'installed_location: "' + cne_link_path + '",' in cne_matches[0]
+assert 'symlink_target: "' + cne_link["target"] + '",' in cne_matches[0]
+assert 'required: ["libvndfwk_detect_jni.qti_vendor"],' in cne_matches[0]
+assert not re.search(r'(?m)^\s*installed_location:\s*"' + re.escape(cne_link_path) + r'",\s*$', generated_bp)
+# The prior generated graph already selected this destination. Preserve
+# that selection without reselecting another JNI module.
+print("Verified the existing CNE link definition; no duplicate generated link.")
 print("Verified retained stock config, symlink and CNE library inputs.")
 PY
 
@@ -568,6 +588,7 @@ summary = {
     "runtime_retention_configs": len(retention["configs"]),
     "runtime_retention_symlinks": len(retention["symlinks"]),
     "runtime_retention_source_rfs_symlinks": len(inventory["source_rfs_symlink_providers"]),
+    "runtime_retention_existing_cne_symlink": inventory["source_cne_symlink_provider"],
     "runtime_retention_libraries": len(retention["extract_utils_libraries"]),
     "runtime_retention_failures": retention_failures,
     "mapper_vintf_fragment": mapper_result,

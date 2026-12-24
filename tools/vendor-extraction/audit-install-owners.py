@@ -41,25 +41,49 @@ def main():
     parser.add_argument("installs", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--expect-rfs-failure", action="store_true")
+    parser.add_argument("--expect-retention-collisions", action="store_true",
+                        help="Verify the previously observed 84 RFS and one CNE duplicate recipes")
     args = parser.parse_args()
     policy = json.loads(Path(__file__).with_name("runtime-retention.json").read_text())
     duplicates = duplicate_recipes(args.installs)
     rfs = {p: rules for p, rules in duplicates.items()
            if p.startswith("rfs/") and p in policy["symlinks"]}
-    other = {p: rules for p, rules in duplicates.items() if p not in rfs}
+    cne_path = "app/CneApp/lib/arm64/libvndfwk_detect_jni.qti_vendor.so"
+    cne_rules = duplicates.get(cne_path, [])
+    stock_target = policy["symlinks"][cne_path]
+    # Only classify the CNE collision as understood if both recipes contain
+    # the exact stock absolute link target, not merely the destination.
+    cne_matches_stock = len(cne_rules) == 2 and all(
+        re.search(r"(?<![\w./-])" + re.escape(stock_target) + r"(?![\w./-])",
+                  "\n".join(rule["recipe"])) for rule in cne_rules)
+    known_cne = {cne_path: cne_rules} if cne_matches_stock else {}
+    other = {p: rules for p, rules in duplicates.items() if p not in rfs and p not in known_cne}
     observed = "rfs/mdm/tn/shared" in rfs
     report = {"status": "generated-rule-audit-not-complete-runtime-validation",
               "rfs_duplicate_count": len(rfs), "other_duplicate_count": len(other),
               "known_previous_failure_reproduced": observed,
-              "rfs_duplicates": rfs, "other_duplicates": other}
+              "cne_duplicate_stock_target_matches": cne_matches_stock,
+              "rfs_duplicates": rfs, "cne_duplicates": cne_rules, "other_duplicates": other}
     args.out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     print("RFS duplicate recipe destinations:", len(rfs))
+    print("CNE duplicate recipe destinations matching stock:", len(known_cne))
     print("Other duplicate recipe destinations:", len(other))
+    if cne_rules:
+        print("CNE recipes:")
+        for rule in cne_rules:
+            print(rule["line"], rule["rule"])
+            print("\n".join(rule["recipe"]))
     for name, rules in sorted(other.items()):
         print(name, "lines:", ", ".join(str(item["line"]) for item in rules))
     print("Report:", args.out)
-    if args.expect_rfs_failure and not observed:
+    if args.expect_retention_collisions:
+        expected_rfs = {p for p in policy["symlinks"] if p.startswith("rfs/")}
+        if set(rfs) != expected_rfs or len(expected_rfs) != 84 or not cne_matches_stock:
+            sys.exit("Previous collision inventory or stock CNE target differs; inspect the report before rebuilding.")
+    elif args.expect_rfs_failure and not observed:
         sys.exit("Known Kati duplicate was not identified; inspect the generated rules before rebuilding.")
+    elif not args.expect_rfs_failure and duplicates:
+        sys.exit("Duplicate install recipes detected in new build graph.")
     if other:
         sys.exit("Other duplicate install recipes detected; review report before rebuilding.")
 

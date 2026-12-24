@@ -1,16 +1,8 @@
 # Recovery init for Resurrected Remix - Nubia Red Magic 11 Pro (NX809J)
 
 on early-init
-    # Recovery does not load vendor_dlkm like normal Android. The tested donor
-    # vendor_boot contains these modules but omits them from modules.load.
-    # Load SPI before the delayed zte_tpd/Synaptics probe, and register both
-    # PMIC keys before RecoveryUI enumerates input devices. No vendor_boot
-    # replacement, touchscreen firmware update or kernel rebuild is required.
-    insmod /lib/modules/spi-msm-geni.ko
-    insmod /lib/modules/reboot-mode.ko
-    insmod /lib/modules/qcom-pon.ko
-    insmod /lib/modules/pm8941-pwrkey.ko
-
+    # Input modules load in first-stage init via /lib/modules/modules.load.recovery.
+    # Do not insmod here: second-stage init is denied under enforcing SELinux.
     mkdir /firmware 0771 system system
     mkdir /bt_firmware 0771 system system
     mkdir /dsp 0771 media media

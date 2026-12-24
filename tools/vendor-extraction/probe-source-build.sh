@@ -94,20 +94,78 @@ if [[ -d "$LEGACY" ]]; then
     trap 'rmdir -- "$EMPTY"' EXIT
 fi
 
+# This exact prebuilt NX809J kernel shim copies already-cleaned Bionic
+# headers. RR's rule did not declare them as sandbox inputs. Create a
+# probe-only rule, declare those three inputs and verify copied bytes.
+HEADER_BP="$SRC/vendor/rr/build/soong/Android.bp"
+HEADER_PATCH="$WORK/kernel-header-probe.bp"
+python3 - "$SRC" "$HEADER_BP" "$HEADER_PATCH" <<'PY'
+import hashlib, sys
+from pathlib import Path
+
+src, bp, patch = map(Path, sys.argv[1:])
+raw = (src / "device/nubia/NX809J-kernel/Makefile").read_bytes()
+blob = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+if blob != "75484736c75e38d84050ab27c031f57ad505572a":
+    sys.exit("Unexpected kernel header shim; review before applying probe-only rule: " + blob)
+headers = {
+    "bionic/libc/kernel/uapi/asm-arm64/asm/signal.h": "asm/signal.h",
+    "bionic/libc/kernel/uapi/asm-generic/signal.h": "asm-generic/signal.h",
+    "bionic/libc/kernel/uapi/linux/eventpoll.h": "linux/eventpoll.h",
+}
+for path, dest in headers.items():
+    data = (src / path).read_bytes()
+    if b"auto-generated" not in data.lower():
+        sys.exit("Review whether Bionic header is pre-cleaned: " + path)
+    print("Declared Bionic UAPI:", path, hashlib.sha256(data).hexdigest())
+    prior = src / "out/soong/.intermediates/vendor/rr/build/soong/generated_kernel_includes/gen/usr/include" / dest
+    if prior.is_file():
+        print("Existing normal output comparison:", dest,
+              "identical" if prior.read_bytes() == data else "different; review generated-header parity")
+
+text = bp.read_text()
+start = text.index('lineage_generator {\n    name: "generated_kernel_includes",')
+end = text.index("\n}\n", start) + 2
+block = text[start:end]
+anchor = '    dep_files: [\n        "Makefile",'
+if block.count(anchor) != 1:
+    sys.exit("RR kernel header input declaration changed; review")
+block = block.replace(anchor, anchor + "".join('\n        "../../../' + p + '",' for p in headers))
+anchor = '         "vendor/rr/tools/clean_headers.sh $(KERNEL_BUILD_OUT_PREFIX)$(genDir))",'
+if block.count(anchor) != 1:
+    sys.exit("RR kernel header cleanup command changed; review")
+# Only this exact prebuilt shim already uses Bionic-sanitized headers.
+# Keep normal raw-kernel cleaning for other targets.
+check = ['         "if [ \\"$(TARGET_KERNEL_SOURCE)\\" = \\"device/nubia/NX809J-kernel\\" ]; then " +']
+for i, (source, dest) in enumerate(headers.items()):
+    tail = " && " if i < len(headers) - 1 else "; "
+    check.append('         "    cmp -s ' + source + ' $(KERNEL_BUILD_OUT_PREFIX)$(genDir)/usr/include/' + dest + tail + '" +')
+check.append('         "else vendor/rr/tools/clean_headers.sh $(KERNEL_BUILD_OUT_PREFIX)$(genDir); fi)",')
+block = block.replace(anchor, "\n".join(check))
+if patch.is_symlink():
+    sys.exit("Refusing to overwrite a symlink: " + str(patch))
+patch.write_text(text[:start] + block + text[end:])
+print("Prepared probe-only kernel header dependency fix:", patch)
+PY
+
 command -v sudo >/dev/null
 command -v unshare >/dev/null
 echo "Building target $TARGET with isolated output: $OUT"
 echo "The existing vendor directory and legacy GPU JNI provider are only overlaid within a private mount namespace."
-sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" <<'ROOT'
+sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" "$HEADER_BP" "$HEADER_PATCH" <<'ROOT'
 set -euo pipefail
-src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10}
+src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10} header_bp=${11} header_patch=${12}
 mount --bind "$candidate" "$mountpoint"
 mount -o remount,bind,ro "$mountpoint"
 cleanup() {
+    umount "$header_bp" || true
     if [[ -n "$empty" ]]; then umount "$legacy" || true; fi
     umount "$mountpoint" || true
 }
 trap cleanup EXIT
+mount --bind "$header_patch" "$header_bp"
+mount -o remount,bind,ro "$header_bp"
+echo "NX809J kernel header generator overlay active inside probe only."
 if [[ -n "$empty" ]]; then
     mount --bind "$empty" "$legacy"
     mount -o remount,bind,ro "$legacy"

@@ -25,13 +25,22 @@ boot and the usual Android module load list remain untouched. The GPIO
 Nubia switch driver was not necessary for navigation; no touchscreen
 firmware file is added.
 
-**Status:** live input driver test passed; the first automatic-loading
-attempt failed under enforcing SELinux. Revision 2 requires cold-boot
-input and UI validation. Build only
-`m recoveryimage`; inspect the resulting image with the normal
+**Revision 2 validation:** physical Volume Up/Down and Power navigation
+worked after a cold recovery boot with SELinux enforcing. Synaptics also
+registered successfully and produced live touch events, but the recovery
+UI used the reported 12159 x 26879 range even though the touch capture
+reported physical pixel coordinates (maximum observed X=1178, Y=2680).
+
+**Revision 3:** the recovery UI patch corrects the range to 1215 x 2687
+only when the device is NX809J, the input name is synaptics_tcm_touch, and
+the advertised ranges match the faulty values. The known-working V2
+module list and init wait remain unchanged. Apply the patch with
+`bash device/nubia/NX809J/patches/a17/apply-recovery-touch.sh`
+(the normal A17 patch setup also invokes it), then build only
+`m recoveryimage`. Inspect the resulting image with the normal
 `nx809j-ota --recovery-only` helper. Keep a tested recovery image for rollback.
-Do not merge into `nx809j-rr17` until the new recovery passes its cold-boot
-button, touch, ADB and fastbootd tests.
+V3 has not yet been compiled or tested on hardware; do not merge into
+`nx809j-rr17` until its cold-boot button, touch, ADB and fastbootd tests pass.
 
 ## Device and build information
 

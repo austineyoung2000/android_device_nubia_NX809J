@@ -33,6 +33,8 @@ PRODUCT_PACKAGES += \
 # aidl_interface"). We ship the stock composer binary (prefer:true prebuilt) instead.
 $(call soong_config_set,qtidisplay,composer_version,v3_4)
 $(call soong_config_set,qtidisplay,default,true)
+# Native RR SM8850 patches are gated to this experimental NX809J product.
+$(call soong_config_set,qtidisplay,nx809j_native,true)
 PRODUCT_PACKAGES += \
     vendor.qti.hardware.display.allocator-service \
     vendor.qti.hardware.display.composer-service \

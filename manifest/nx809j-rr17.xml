@@ -2,7 +2,8 @@
 <!--
   Resurrected Remix Android 17 — NX809J native SM8850 experiment.
   Replace the old NX809J-only local manifest; do not load both.
-  RR's main manifest supplies both the SM8750 and SM8850 display stacks.
+  Only SM8850 core/HAL are replaced by audited RR-based NX809J forks.
+  Native SM8750 and RR's native SM8850 interface remain untouched.
   Keep the known-good stock-derived Android 16 vendor/ODM/DLKM images.
 -->
 <manifest>
@@ -12,4 +13,13 @@
            path="device/nubia/NX809J-kernel" remote="github" revision="lineage-23" />
   <project name="austineyoung2000/android_vendor_nubia_NX809J"
            path="vendor/nubia/NX809J" remote="github" revision="nx809j-rr17-display-exp" />
+  <!-- Native paths; reviewed RR-based compatibility commits, pinned for the first test. -->
+  <remove-project name="hardware_qcom-caf_sm8850_display_core" />
+  <project name="austineyoung2000/hardware_qcom-caf_sm8850_display_core"
+           path="hardware/qcom-caf/sm8850/display/core" remote="github"
+           revision="ce3014087166cd1ed53d34e4dfcd9a723ba4ee9c" upstream="refs/heads/rr-17.0-nx809j-display-exp" groups="qcom" />
+  <remove-project name="hardware_qcom-caf_sm8850_display_hal" />
+  <project name="austineyoung2000/hardware_qcom-caf_sm8850_display_hal"
+           path="hardware/qcom-caf/sm8850/display/hal" remote="github"
+           revision="ed633c0f2284ae858b8cde5f880faab419711b9b" upstream="refs/heads/rr-17.0-nx809j-display-exp" groups="qcom" />
 </manifest>

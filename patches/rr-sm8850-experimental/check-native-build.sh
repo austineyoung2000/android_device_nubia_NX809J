@@ -24,6 +24,8 @@ for chip in ("sm8750", "sm8850"):
                 else "LineageOS/android_vendor_qcom_opensource_display-intf")
         expected[f"hardware/qcom-caf/{chip}/display/{part}"] = (name, None)
 expected.update({
+    "hardware/qcom-caf/sm8850/display/core": ("austineyoung2000/hardware_qcom-caf_sm8850_display_core", "ce3014087166cd1ed53d34e4dfcd9a723ba4ee9c"),
+    "hardware/qcom-caf/sm8850/display/hal": ("austineyoung2000/hardware_qcom-caf_sm8850_display_hal", "ed633c0f2284ae858b8cde5f880faab419711b9b"),
     "device/nubia/NX809J": ("austineyoung2000/android_device_nubia_NX809J", "nx809j-rr17-display-exp"),
     "vendor/nubia/NX809J": ("austineyoung2000/android_vendor_nubia_NX809J", "nx809j-rr17-display-exp"),
     "device/nubia/NX809J-kernel": ("IronShing/android_kernel_nubia_NX809J", "lineage-23"),
@@ -37,7 +39,7 @@ for path, (name, rev) in expected.items():
         errors.append(f"{path}: expected revision {rev}; got {matches[0].get('revision')}")
 if errors:
     raise SystemExit("\n".join(errors))
-print("Effective manifest: correct native display paths and NX809J test branches.")
+print("Effective manifest: native display paths, pinned patched RR forks and NX809J test branches.")
 PY
 for path in hardware/qcom-caf/{sm8750,sm8850}/display/{core,hal,intf} device/nubia/NX809J vendor/nubia/NX809J; do
     [[ "$(git -C "$path" rev-parse --show-toplevel)" == "$(cd "$path" && pwd -P)" ]] || {
@@ -48,9 +50,22 @@ for path in hardware/qcom-caf/{sm8750,sm8850}/display/{core,hal,intf} device/nub
         echo "WARNING: tracked local modifications in $path"
     fi
 done
+# Verify the actual checked-out commits, not just the declared manifest.
+[[ "$(git -C hardware/qcom-caf/sm8850/display/core rev-parse HEAD)" == "ce3014087166cd1ed53d34e4dfcd9a723ba4ee9c" ]]
+[[ "$(git -C hardware/qcom-caf/sm8850/display/hal rev-parse HEAD)" == "ed633c0f2284ae858b8cde5f880faab419711b9b" ]]
+[[ "$(git -C hardware/qcom-caf/sm8850/display/core rev-parse HEAD:sdm/libs/dal/hw_device_drm.cpp)" == "4129634547e73729e041892698f45c6ecc874286" ]]
+[[ "$(git -C hardware/qcom-caf/sm8850/display/hal rev-parse HEAD:Android.bp)" == "47ef8e924f46e72c4b1e5e921b5d1049fa251b62" ]]
+[[ "$(git -C hardware/qcom-caf/sm8850/display/hal rev-parse HEAD:composer/AidlComposerClient.cpp)" == "82f34afb380d2e4b66f44c076a20791f009b9bdc" ]]
+for p in hardware/qcom-caf/sm8850/display/{core,hal}; do
+    [[ -z "$(git -C "$p" status --porcelain --untracked-files=no)" ]] || {
+        echo "STOP: unexpected tracked changes in $p" >&2; exit 1;
+    }
+done
+grep -Fq '$(call soong_config_set,qtidisplay,nx809j_native,true)' device/nubia/NX809J/vendor_hals.mk
+grep -Fq 'name: "nx809j_qti_display_uapi"' device/nubia/NX809J-kernel/Android.bp
 grep -Eq '^ *hardware/qcom-caf/sm8850[[:space:]]' device/nubia/NX809J/device.mk
 grep -Eq '"hardware/qcom-caf/sm8850"' vendor/nubia/NX809J/Android.bp
 grep -Eq '^TARGET_USES_PREBUILT_VENDOR_SEPOLICY[[:space:]]*:=[[:space:]]*true' device/nubia/NX809J/BoardConfig.mk
 grep -Eq '^UM_6_12_FAMILY[[:space:]]*:?=[[:space:]].*\bcanoe\b' hardware/qcom-caf/common/qcom_defs.mk
-echo "Native SM8850 preflight passed. Next: lunch, m nothing, then your usual build."
+echo "Patched native SM8850 preflight passed. Next: lunch, m nothing, then compile the display source."
 echo "Keep the same stock-derived vendor/ODM/DLKM images; this script does not validate or flash images."

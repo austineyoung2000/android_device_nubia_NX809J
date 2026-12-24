@@ -15,3 +15,12 @@ cc_binary {
     defaults: ["android.hardware.boot-service.qti.recovery_defaults"],
     static_libs: ["libgptutils.qti"],
 }
+
+// Stock 11.5.6 Wi-Fi learner metadata for init name validation only.
+// WiGig INetPerfTuner is already declared by hardware/qcom-caf/common.
+prebuilt_hidl_interfaces {
+    name: "nx809j_stock_1156_hidl_interfaces",
+    interfaces: [
+        "vendor.qti.hardware.wifi.wifilearner@1.0::IWifiStats",
+    ],
+}

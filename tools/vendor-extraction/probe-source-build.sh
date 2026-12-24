@@ -174,16 +174,89 @@ bp.write_text(text[:start] + "\n".join(lines) + text[end:])
 print("Prepared probe-only standard kernel header genrule:", bp, flush=True)
 PY
 
+# Declare real proprietary interface names using Android's metadata-only
+# prebuilt_hidl_interfaces mechanism. Validate the exact RC/library evidence
+# first; don't introduce a fake HAL or turn off any init verifier checks.
+DEVICE_BP="$SRC/device/nubia/NX809J/Android.bp"
+DEVICE_PATCH=$(mktemp "$WORK/device-hidl-probe.XXXXXXXX.bp")
+python3 - "$SRC" "$WORK" "$DEVICE_BP" "$DEVICE_PATCH" <<'PY'
+import hashlib, json, re, sys
+from pathlib import Path
+
+src, work, bp, patch = map(Path, sys.argv[1:])
+report = json.loads((work / "inventory.json").read_text())
+root = work / "source-root/vendor/nubia/NX809J/proprietary/vendor"
+stock = Path(report["raw_dump_path"]) / "vendor"
+expected = {
+    "vendor.qti.hardware.wifi.wifilearner@1.0::IWifiStats",
+    "vendor.qti.hardware.wigig.netperftuner@1.0::INetPerfTuner",
+}
+found = {}
+for rc in sorted((root / "etc/init").rglob("*.rc")):
+    for match in re.finditer(r"(?m)^\s*interface[ \t]+(\S+@[0-9]+\.[0-9]+::\w+)[ \t]+([^\s#]+)", rc.read_text(errors="surrogateescape")):
+        found.setdefault(match[1], []).append((rc, match[2]))
+if set(found) != expected:
+    sys.exit("Unexpected extracted HIDL init declarations; review: " + repr(sorted(found)))
+for name, declarations in sorted(found.items()):
+    package = name.split("::", 1)[0]
+    lib = Path("lib64") / (package + ".so")
+    artifacts = {lib, *(rc.relative_to(root) for rc, instance in declarations)}
+    for rel in sorted(artifacts):
+        data = (root / rel).read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        if report["generated_blob_sha256"].get("vendor/" + str(rel)) != digest:
+            sys.exit("Candidate HIDL artifact differs from extraction receipt: " + str(rel))
+        if (stock / rel).read_bytes() != data:
+            sys.exit("Candidate HIDL artifact differs from stock: " + str(rel))
+    if name.encode() + b"\0" not in (root / lib).read_bytes():
+        sys.exit("Interface descriptor missing from stock library: " + name)
+    print("Verified stock HIDL:", name, "instances:", ", ".join(instance for rc, instance in declarations), flush=True)
+
+hidl_build = (src / "system/tools/hidl/build/hidl_interface.go").read_text()
+if '"prebuilt_hidl_interfaces"' not in hidl_build:
+    sys.exit("RR HIDL metadata-only module type not found; review")
+common = (src / "hardware/qcom-caf/common/Android.bp").read_text()
+if not re.search(r'prebuilt_hidl_interfaces\s*\{[^}]*"vendor\.qti\.hardware\.wigig\.netperftuner@1\.0::INetPerfTuner"[^}]*\}', common):
+    sys.exit("RR common WiGig HIDL metadata declaration missing; review before building")
+print("Verified existing RR common WiGig HIDL metadata; no duplicate added.", flush=True)
+text = bp.read_text()
+block = '''
+// Stock 11.5.6 Wi-Fi learner metadata for init name validation only.
+// WiGig INetPerfTuner is already declared by hardware/qcom-caf/common.
+prebuilt_hidl_interfaces {
+    name: "nx809j_stock_1156_hidl_interfaces",
+    interfaces: [
+        "vendor.qti.hardware.wifi.wifilearner@1.0::IWifiStats",
+    ],
+}
+'''
+# Check the precise production device Android.bp baseline or the already
+# integrated experimental version. The probe never writes the source file.
+base = "e4a9fd7b134bbf73eedae25c5a9683b66a7799da"
+def blob_hash(s):
+    data = s.encode()
+    return hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+if blob_hash(text) == base:
+    updated = text + block
+elif text.endswith(block) and blob_hash(text[:-len(block)]) == base:
+    updated = text
+else:
+    sys.exit("Device Android.bp diverged from the pinned baseline or exact HIDL integration; review")
+patch.write_text(updated)
+print("Prepared probe-only stock HIDL metadata:", patch, flush=True)
+PY
+
 command -v sudo >/dev/null
 command -v unshare >/dev/null
 echo "Building target $TARGET with isolated output: $OUT"
 echo "The existing vendor directory and legacy GPU JNI provider are only overlaid within a private mount namespace."
-sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" "$HEADER_BP" "$HEADER_PATCH" <<'ROOT'
+sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" "$HEADER_BP" "$HEADER_PATCH" "$DEVICE_BP" "$DEVICE_PATCH" <<'ROOT'
 set -euo pipefail
-src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10} header_bp=${11} header_patch=${12}
+src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10} header_bp=${11} header_patch=${12} device_bp=${13} device_patch=${14}
 mount --bind "$candidate" "$mountpoint"
 mount -o remount,bind,ro "$mountpoint"
 cleanup() {
+    umount "$device_bp" || true
     umount "$header_bp" || true
     if [[ -n "$empty" ]]; then umount "$legacy" || true; fi
     umount "$mountpoint" || true
@@ -192,6 +265,9 @@ trap cleanup EXIT
 mount --bind "$header_patch" "$header_bp"
 mount -o remount,bind,ro "$header_bp"
 echo "NX809J standard kernel header genrule overlay active inside probe only."
+mount --bind "$device_patch" "$device_bp"
+mount -o remount,bind,ro "$device_bp"
+echo "NX809J stock HIDL metadata active inside probe only."
 if [[ -n "$empty" ]]; then
     mount --bind "$empty" "$legacy"
     mount -o remount,bind,ro "$legacy"

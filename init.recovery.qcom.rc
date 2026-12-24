@@ -1,6 +1,16 @@
-# init.recovery.qcom.rc for TWRP - Nubia Red Magic 11 Pro (NX809J)
+# Recovery init for Resurrected Remix - Nubia Red Magic 11 Pro (NX809J)
 
 on early-init
+    # Recovery does not load vendor_dlkm like normal Android. The tested donor
+    # vendor_boot contains these modules but omits them from modules.load.
+    # Load SPI before the delayed zte_tpd/Synaptics probe, and register both
+    # PMIC keys before RecoveryUI enumerates input devices. No vendor_boot
+    # replacement, touchscreen firmware update or kernel rebuild is required.
+    insmod /lib/modules/spi-msm-geni.ko
+    insmod /lib/modules/reboot-mode.ko
+    insmod /lib/modules/qcom-pon.ko
+    insmod /lib/modules/pm8941-pwrkey.ko
+
     mkdir /firmware 0771 system system
     mkdir /bt_firmware 0771 system system
     mkdir /dsp 0771 media media
@@ -15,6 +25,13 @@ on init
     # Create mount points
     mkdir /mnt/vendor 0755 root root
     mkdir /mnt/vendor/persist 0771 system system
+
+    # zte_tpd probes asynchronously. Give it a bounded window to register
+    # the touchscreen before the recovery service starts at boot. The tested
+    # device exposes the existing volume-up, two PMIC keys and touch (four
+    # event nodes); do not block recovery indefinitely if hardware is absent.
+    wait /sys/bus/platform/devices/synaptics_tcm.0/driver 5
+    wait /dev/input/event3 3
 
 on fs
     wait /dev/block/platform/soc/${ro.boot.bootdevice}

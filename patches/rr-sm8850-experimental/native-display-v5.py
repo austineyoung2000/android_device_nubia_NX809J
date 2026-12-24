@@ -296,7 +296,7 @@ def validate_config(root):
     regular(recipe)
     check(json.loads(recipe.read_text()) == EXPERIMENT, "Wrong 11.5.6 delta contract")
     check(os.environ.get("NX809J_VENDOR_1156") == "1",
-          "Use the dedicated nx809j-ota-1156 helper; refusing to label this as standard V5")
+          "Use the current nx809j-ota helper for the pinned 11.5.6+V5 runtime vendor")
 
 
 def collect_source(root, target_files, output):
@@ -381,7 +381,7 @@ def apply_overlay(root, host_bin, w, images, expected, archive):
     matched(before, inventory(w/"VENDOR", metadata=False), PINS)
     expected["vendor"] = (NEW_VENDOR["size"], record["candidate_sha256"])
     record.update(source_vendor_sha256=DONOR_SHA, delta_sha256=delta_hash, vendor_input_method=method,
-                  baseline="11.5.6MR1-GB-vendor-only-experimental",
+                  baseline="11.5.6MR1-GB-vendor-only",
                   unchanged_partitions=sorted(n for n in expected if n != "vendor"))
     receipt.write_text(json.dumps(record, indent=2, sort_keys=True)+"\n")
     shutil.rmtree(stock_tree)

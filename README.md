@@ -1,59 +1,8 @@
-# Experimental RR 17 NX809J / 11.5.6 MR1 GB vendor-only migration
-
-**NOT BOOT TESTED.** This isolated branch is based on the known working
-`nx809j-rr17-display-exp` branch and must not replace that branch.
-The pinned native SM8850 source revisions, eight V5 display binaries, Settings
-picker, and V5 build contract remain unchanged.
-
-1. Generate a local VCDIFF using the vendor checkout's
-   `firmware/11.5.6/make-delta.sh` and the exact audited old/new vendor images.
-2. Sync the manifest from this branch (one NX809J local manifest only).
-3. Use the dedicated `nx809j-ota-1156 --native-v5 --update --vintf-only` packaging
-   helper with a matching completed EDL kit/target-files. The regular stable
-   `nx809j-ota` helper is deliberately refused by the experimental contract.
-4. The helper decodes the delta, verifies the exact 11.5.6 vendor SHA-256 and
-   AVB hashtree, reconstructs EROFS with all stock metadata and the eight V5
-   replacements, checks partition size and staged VINTF. Old ODM, DLKM, kernel,
-   boot and static partitions are preserved. There is **no automatic cleanup**
-   of existing builds in this experiment.
-5. Do not flash until the ODM/DLKM/kernel and HAL compatibility audit is complete.
-   Even successful VINTF and signature checks do not prove runtime compatibility.
-
-The stable documentation below describes the original V5 baseline, not the
-boot status of this experimental vendor. The newer vendor has different camera
-and modem AIDL libraries, new init/VINTF fragments and vendor SELinux policy.
-The build-time proprietary definitions remain pinned to V5; the full vendor
-migration happens at the hybrid packaging stage, not `m vendorimage`.
-
-## Reproducible manual and delta inputs
-
-The exact same audited July stock vendor can now be staged without XDelta when
-a developer already has the correct image. Run the matching experimental
-helper, deliberately setting the direct input variable:
-
-```sh
-NX809J_VENDOR_1156_IMAGE="$HOME/nx809j-11.5.6-vendor-audit/images/vendor_a.img" \
-  nx809j-ota-1156 --native-v5 --update --vintf-only
-```
-
-Unset the variable (or do not set it) to use the local verified 109 MiB delta.
-Both methods check the same vendor hash/size and verify the hashtree before
-the unchanged eight native V5 replacements; the receipt records the input
-method. The direct input is never edited. See the matching public vendor
-tree's [firmware/11.5.6 guide](https://github.com/austineyoung2000/android_vendor_nubia_NX809J/tree/nx809j-rr17-vendor-11.5.6-exp/firmware/11.5.6)
-for the full stock-to-stock inventory, source blob review/export tool and
-old-versus-new ODM/DLKM audit. Generated build definitions intentionally
-remain V5-compatible until the source-blob review and experimental vendor
-boot validation are complete. Do not use `extract-files.py` to overwrite
-the original V5 branch. Do not sync this revision in the middle of a build.
-
----
-
 # Resurrected Remix 17 — RedMagic 11 Pro (NX809J)
 
 Device tree for **Resurrected Remix (RR) 17 / Android 17** on the REDMAGIC 11 Pro, maintained by **Austin Young (EliteDarkKaiser)**.
 
-This branch, `nx809j-rr17-display-exp`, integrates the **native SM8850 V5 display stack** into RR. It replaces the previous SM8850-at-SM8750 display arrangement with RR-based native SM8850 repositories while preserving compatibility with the stock-derived Android 16 vendor.
+This branch, `nx809j-rr17`, integrates the **native SM8850 V5 display stack** into RR. It replaces the previous SM8850-at-SM8750 display arrangement with RR-based native SM8850 repositories while preserving compatibility with the stock-derived Android 16 vendor. The default runtime vendor is REDMAGIC OS 11.5.6 MR1 GB (July 9, 2026), with the same eight source-built V5 binaries.
 
 ## Device and build information
 
@@ -64,10 +13,10 @@ This branch, `nx809j-rr17-display-exp`, integrates the **native SM8850 V5 displa
 | SoC | Qualcomm Snapdragon 8 Elite Gen 5 (SM8850) |
 | Display | 1216 × 2688; 60/90/120/144 Hz physical modes reported by the working RR baseline |
 | ROM | Resurrected Remix 17 (Android 17) |
-| Vendor baseline | Stock-derived REDMAGIC OS Android 16 |
+| Vendor baseline | REDMAGIC OS 11.5.6 MR1 GB (Android 16, July 9, 2026) |
 | RR manifest branch | `rr-17.0` |
 | Device product / release / variant | `lineage_NX809J` / `cp2a` / `userdebug` |
-| Device tree branch | `nx809j-rr17-display-exp` |
+| Device tree branch | `nx809j-rr17` |
 | Maintainer | EliteDarkKaiser |
 
 ## Native SM8850 display V5
@@ -76,8 +25,8 @@ The previous display arrangement placed older SM8850 trees under SM8750 paths. T
 
 | Component | Source | Pinned revision |
 |---|---|---|
-| Device tree | [Austin's NX809J tree](https://github.com/austineyoung2000/android_device_nubia_NX809J/tree/nx809j-rr17-display-exp) | `nx809j-rr17-display-exp` |
-| Vendor tree | [Austin's NX809J vendor](https://github.com/austineyoung2000/android_vendor_nubia_NX809J/tree/nx809j-rr17-display-exp) | `d5f6a68b434f3bf5bb44ce472045091c3197d724` |
+| Device tree | [Austin's NX809J tree](https://github.com/austineyoung2000/android_device_nubia_NX809J/tree/nx809j-rr17) | `nx809j-rr17` |
+| Vendor tree | [Austin's NX809J vendor](https://github.com/austineyoung2000/android_vendor_nubia_NX809J/tree/nx809j-rr17) | `2bfeeb3fa255730175ec9f1276148b6cda187cc1` |
 | Prebuilt kernel and UAPI | [IronShing NX809J kernel](https://github.com/IronShing/android_kernel_nubia_NX809J/tree/lineage-23) | `lineage-23` |
 | Display core | [RR-based SM8850 core](https://github.com/austineyoung2000/hardware_qcom-caf_sm8850_display_core/tree/rr-17.0-nx809j-zte-exp) | `cd41ca0ccf7e562901193bcd2adaadfa43fb8e50` |
 | Display HAL | [RR-based SM8850 HAL](https://github.com/austineyoung2000/hardware_qcom-caf_sm8850_display_hal/tree/rr-17.0-nx809j-zte-exp) | `5d4394810ea68c75cbe29b29f8f79b80f036e87a` |
@@ -94,11 +43,24 @@ Eight source-built files are integrated into the hybrid vendor during UPDATE pac
 
 The remaining donor vendor files—including the allocator, mapper, SnapAlloc, ZTE interfaces, demura components and proprietary SDM extension—are retained. ODM, DLKM and the donor boot chain are preserved by the hybrid packaging process. This is **not** a full source-built vendor or kernel conversion.
 
-**Validation:** V5 was built and the display worked on physical NX809J hardware, including normal UI navigation. The integrated full RR rebuild and its automatically packaged UPDATE still require end-to-end testing. See the [V5 integration notes](patches/rr-sm8850-experimental/README.md) and [validation checklist](SOAK_CHECKLIST.md). No blanket feature or stability guarantee is implied.
+**Validation (December 24, 2026):** The 11.5.6 V5 signed test UPDATE passed full payload verification and booted on physical NX809J with SELinux enforcing. The maintainer confirmed 60/90/120/144 Hz, Auto configuration, camera and camera audio quality, incoming SMS, and idle thermal readings. Dynamic refresh switching, active calls/data, gaming, and extended soak remain unverified; the initial rollout is not a blanket stability guarantee. See the [V5 integration notes](patches/rr-sm8850-experimental/README.md) and [validation checklist](SOAK_CHECKLIST.md).
+
+## 11.5.6 vendor inputs and rollback
+
+The new source manifest pins the vendor recipe, not a distributed vendor image. The build-time proprietary definitions remain V5-compatible; the actual vendor changes at hybrid UPDATE packaging. The local input is either a verified delta derived from the exact old and new stock vendor images, or the exact audited 11.5.6 stock image. The builder will not silently fall back to the older vendor.
+
+```bash
+# Generate once, from your own trusted extracted images:
+bash vendor/nubia/NX809J/firmware/11.5.6/make-delta.sh OLD_VENDOR.img NEW_VENDOR.img
+# Or use the exact verified new stock image directly:
+NX809J_VENDOR_1156_IMAGE=/absolute/path/to/vendor_a.img nx809j
+````
+
+The delta lives at `~/.cache/nx809j/vendor-11.5.6/vendor.xdelta` (109 MiB in the audited build). It is not stored in Git. See the [vendor guide](https://github.com/austineyoung2000/android_vendor_nubia_NX809J/tree/nx809j-rr17/firmware/11.5.6) for extraction, hashes, and manual review tooling. The earlier `nx809j-rr17-display-exp` 11.0.18 V5 branch and `nx809j-rr17-vendor-11.5.6-exp` test branch remain available. Archive a known-working rollback ZIP outside automatic retention before updating.
 
 ## Refresh rate settings
 
-After building the integrated RR Settings and device feature declaration, Settings → Display → Refresh rate offers Auto (up to the highest available rate) and the panel's actual 60, 90, 120 and 144 Hz physical modes. Auto clears the minimum render-rate constraint; fixed selections request equal minimum and peak rates using the actual advertised floats. Android's safety and power policy still applies. This does not change V5's validated HAL or vendor overlay. The selector is gated to NX809J and requires device testing after the new RR build.
+After building the integrated RR Settings and device feature declaration, Settings → Display → Refresh rate offers Auto (up to the highest available rate) and the panel's actual 60, 90, 120 and 144 Hz physical modes. Auto clears the minimum render-rate constraint; fixed selections request equal minimum and peak rates using the actual advertised floats. Android's safety and power policy still applies. This does not change V5's validated HAL or vendor overlay. The selector is gated to NX809J; fixed physical modes and Auto configuration were verified on the 11.5.6 test build.
 
 ## Build from source
 
@@ -113,7 +75,7 @@ cd ~/android/ressurected
 repo init -u https://github.com/ResurrectedRemixOS/manifest -b rr-17.0 --git-lfs --depth=1
 mkdir -p .repo/local_manifests
 curl -fL \
-  https://raw.githubusercontent.com/austineyoung2000/android_device_nubia_NX809J/nx809j-rr17-display-exp/manifest/nx809j-rr17.xml \
+  https://raw.githubusercontent.com/austineyoung2000/android_device_nubia_NX809J/nx809j-rr17/manifest/nx809j-rr17.xml \
   -o .repo/local_manifests/zz-nx809j-rr17.xml
 repo sync -c -j8 --fail-fast
 ```
@@ -126,6 +88,23 @@ Preserve unrelated local manifest entries and local commits. The manifest migrat
 
 ```bash
 cd ~/android/ressurected
+# Point the existing device project at the promoted RR branch first.
+cp -a .repo/local_manifests "$HOME/nx809j-manifest-backup-$(date +%Y%m%d-%H%M%S)"
+python3 - <<'PY'
+import xml.etree.ElementTree as ET
+from pathlib import Path
+p = Path(".repo/local_manifests/zz-nx809j-rr17.xml")
+t = ET.parse(p, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
+matches = [x for x in t.getroot().findall("project")
+           if x.get("path") == "device/nubia/NX809J"
+           and x.get("name") == "austineyoung2000/android_device_nubia_NX809J"]
+if len(matches) != 1:
+    raise SystemExit("STOP: expected exactly one Austin NX809J device project")
+matches[0].set("revision", "nx809j-rr17")
+matches[0].attrib.pop("upstream", None)
+ET.indent(t, space="  ")
+t.write(p, encoding="utf-8", xml_declaration=True)
+PY
 repo sync -c -j1 device/nubia/NX809J
 
 python3 device/nubia/NX809J/patches/rr-sm8850-experimental/install-v5-manifest.py \
@@ -167,13 +146,13 @@ cd ~/android/ressurected
 nx809j
 ```
 
-The V5 pipeline verifies the actual native Soong binaries and the installed target-files entries against the vendor contract, reconstructs the donor vendor while preserving metadata, runs VINTF checks, and signs/verifies a full A/B UPDATE. Output:
+The V5 pipeline verifies the actual native Soong binaries and the installed target-files entries against the vendor contract, reconstructs the exact audited 11.5.6 vendor while preserving metadata, runs VINTF checks, and signs/verifies a full A/B UPDATE. Output:
 
 ```text
-ResurrectedRemix-17-NX809J-*-NATIVE-SM8850-V5-UPDATE.zip
+ResurrectedRemix-17-NX809J-*-VENDOR-11.5.6-NATIVE-SM8850-V5-UPDATE.zip
 ```
 
-A SHA-256 sidecar, partition report and display reconstruction receipt accompany the ZIP. The pipeline stops if the display binary hashes or donor baseline change. Re-audit and test new outputs before changing the contract. The intermediate EDL kit is a donor/recovery staging kit, not a V5 EDL release. The V5 path supports UPDATE only; CLEAN, stock-to-RR migration and a raw source-built vendor image are not validated V5 paths.
+A SHA-256 sidecar, partition report and display reconstruction receipt accompany the ZIP. The pipeline stops if the display binary hashes or donor baseline change. It verifies each target partition and retains the current and two previous completed generations only after successful signed publication. Use `nx809j-ota --native-v5 --update --vintf-only` for preflight without signing; a normal build signs automatically. Re-audit and test new outputs before changing the contract. The intermediate EDL kit is a donor/recovery staging kit, not a V5 EDL release. The V5 path supports UPDATE only; CLEAN, stock-to-RR migration and a raw source-built vendor image are not validated V5 paths.
 
 ## Installation and development
 

@@ -1,3 +1,9 @@
+## 11.5.6 MR1 GB runtime validation (2026-12-24)
+
+- Confirmed: signed OTA/payload and VINTF, boot, SELinux enforcing, all four fixed physical modes and Auto settings, cameras and camera audio, incoming SMS, idle thermal samples.
+- Pending: dynamic Auto switching, active-plan calls/data/VoLTE, gaming/sustained-load, full peripheral and longer-term soak checks. No active cellular plan was available. The new acoustic HAL is declared on demand; actual use has not been tested.
+- Keep a known-good 11.0.18 V5 rollback outside automatic build retention. Only the vendor is migrated; existing donor ODM/DLKM/boot are retained.
+
 # Resurrected Remix 17 — NX809J V5 validation checklist
 
 Run on a backed-up RedMagic 11 Pro with a known-good RR installation and the supported stock-derived Android 16 donor baseline. A fresh integrated build and UPDATE must be tested even though the earlier V5 display test reached a working UI. Do not factory-reset a daily-use device merely to run this UPDATE checklist.

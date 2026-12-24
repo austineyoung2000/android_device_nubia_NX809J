@@ -1,0 +1,25 @@
+diff --git a/recovery_ui/ui.cpp b/recovery_ui/ui.cpp
+index 18c4498..321c225 100644
+--- a/recovery_ui/ui.cpp
++++ b/recovery_ui/ui.cpp
+@@ -265,6 +265,20 @@ void RecoveryUI::CalibrateTouch(int fd) {
+   }
+ 
+   if (touch_max_.x() > 0 && touch_max_.y() > 0) {
++    // NX809J's stock touch driver advertises a 10x coordinate range in
++    // recovery, but reports physical pixel coordinates. Match the exact
++    // device, input name and advertised range so other panels are untouched.
++    if (android::base::GetProperty("ro.product.device", "") == "NX809J" &&
++        touch_min_.x() == 0 && touch_min_.y() == 0 &&
++        touch_max_.x() == 12159 && touch_max_.y() == 26879) {
++      char name[128] = {};
++      if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) >= 0 &&
++          std::string(name) == "synaptics_tcm_touch") {
++        touch_max_.x(1215);
++        touch_max_.y(2687);
++        LOG(INFO) << "NX809J recovery: corrected Synaptics touch range to 1215x2687";
++      }
++    }
+     calibrated = true;
+   }
+ }

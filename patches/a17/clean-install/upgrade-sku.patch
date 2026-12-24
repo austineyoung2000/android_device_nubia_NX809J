@@ -1,0 +1,17 @@
+--- a/install/install.cpp
++++ b/install/install.cpp
+@@ -326,8 +326,13 @@
+ static bool NxEnvironment() {
+   using android::base::GetProperty;
+   const auto slot = GetProperty("ro.boot.slot_suffix", "");
++  const auto sku = GetProperty("ro.boot.product.vendor.sku", "");
++  const auto revision = GetProperty("ro.boot.hardware.revision", "");
++  // Recovery can omit the vendor SKU. Reject conflicting values in either slot.
+   return GetProperty("ro.product.device", "") == "NX809J" &&
+-         GetProperty("ro.boot.product.vendor.sku", "") == "canoe" &&
++         GetProperty("ro.board.platform", "") == "canoe" &&
++         revision.rfind("NX809J_", 0) == 0 && revision.size() > 7 &&
++         (sku.empty() || sku == "canoe") &&
+          GetProperty("ro.boot.verifiedbootstate", "") == "orange" &&
+          android::base::GetBoolProperty("ro.virtual_ab.enabled", false) &&
+          (slot == "_a" || slot == "_b");

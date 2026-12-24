@@ -2,6 +2,26 @@
 
 Build and review only. No device has run this clean path. This directory contains the recovery and sideload patches. The matching host command is in [scripts-for-backup](https://github.com/austineyoung2000/scripts-for-backup/blob/main/Austin/RedMagic/nx809j-ota). It contains no images, signing keys, firmware or USB commands.
 
+## Updating an existing CLEAN checkout
+
+Recovery can omit the vendor SKU. The check now requires NX809J, board platform canoe and a hardware revision starting with NX809J_ followed by a nonempty suffix. Any supplied SKU must match canoe. Both slots still require the signed modem and DSP references.
+
+Only for a source tree with the original CLEAN patches already applied, run this once from this directory. Fresh installs use the full patch below.
+
+```bash
+(
+set -e
+recovery="$HOME/android/ressurected/bootable/recovery"
+python3 -B test-environment.py
+python3 -B test-merge.py
+git -C "$recovery" apply --check "$PWD/upgrade-sku.patch"
+git -C "$recovery" apply "$PWD/upgrade-sku.patch"
+bash install.sh --check
+)
+```
+
+Rebuild recovery and both packages after upgrading. The older build still requires the SKU. Hardware access and the complete clean installation remain untested on stock.
+
 ## Local installation
 
 Use the existing RR checkout with the NX809J QTI recovery, startup trigger and snapshot patch already integrated. Keep the trusted extracted 11.0.18 GB kit and donor mounted at the paths used during the audit. Adjust the path to your backup repository checkout if necessary. Run from this directory as the regular build user.

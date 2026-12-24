@@ -40,7 +40,7 @@
  #include <errno.h>
  #include <fcntl.h>
  #include <inttypes.h>
-@@ -308,6 +314,115 @@
+@@ -308,6 +314,120 @@
    return payload_properties;
  }
  
@@ -56,8 +56,13 @@
 +static bool NxEnvironment() {
 +  using android::base::GetProperty;
 +  const auto slot = GetProperty("ro.boot.slot_suffix", "");
++  const auto sku = GetProperty("ro.boot.product.vendor.sku", "");
++  const auto revision = GetProperty("ro.boot.hardware.revision", "");
++  // Recovery can omit the vendor SKU. Reject conflicting values in either slot.
 +  return GetProperty("ro.product.device", "") == "NX809J" &&
-+         GetProperty("ro.boot.product.vendor.sku", "") == "canoe" &&
++         GetProperty("ro.board.platform", "") == "canoe" &&
++         revision.rfind("NX809J_", 0) == 0 && revision.size() > 7 &&
++         (sku.empty() || sku == "canoe") &&
 +         GetProperty("ro.boot.verifiedbootstate", "") == "orange" &&
 +         android::base::GetBoolProperty("ro.virtual_ab.enabled", false) &&
 +         (slot == "_a" || slot == "_b");
@@ -156,7 +161,7 @@
  bool SetUpAbUpdateCommands(const std::string& package, ZipArchiveHandle zip, int status_fd,
                             std::vector<std::string>* cmd) {
    CHECK(cmd != nullptr);
-@@ -321,7 +436,12 @@
+@@ -321,7 +441,12 @@
  
    static constexpr const char* AB_OTA_PAYLOAD = "payload.bin";
    ZipEntry64 payload_entry;
@@ -169,7 +174,7 @@
      LOG(ERROR) << "Failed to find " << AB_OTA_PAYLOAD;
      return false;
    }
-@@ -408,6 +528,23 @@
+@@ -408,6 +533,23 @@
    bool has_metadata = ReadMetadataFromPackage(zip, &metadata);
  
    const bool package_is_ab = has_metadata && get_value(metadata, "ota-type") == OtaTypeToString(OtaType::AB);
@@ -193,7 +198,7 @@
    if (package_is_ab && !IsCancelUpdateSafe(device)) {
      if (!IsCancelUpdateSafe(device)) {
        if (!ask_to_cancel_ota(device)) {
-@@ -481,6 +618,15 @@
+@@ -481,6 +623,15 @@
      return INSTALL_ERROR;
    }
  
@@ -209,7 +214,7 @@
    ReadSourceTargetBuild(metadata, log_buffer);
  
    // The updater in child process writes to the pipe to communicate with recovery.
-@@ -643,6 +789,13 @@
+@@ -643,6 +794,13 @@
    }
    if (package_is_ab) {
      ab_package_installed = true;
@@ -223,7 +228,7 @@
      PerformPowerwashIfRequired(zip, device);
      if (!ui->IsSideloadAutoReboot() && ask_to_ab_reboot(device)) {
        return INSTALL_REBOOT_RECOVERY;
-@@ -664,6 +817,11 @@
+@@ -664,6 +822,11 @@
    // Verify package.
    if (!verify_package(package, ui)) {
      log_buffer->push_back(android::base::StringPrintf("error: %d", kZipVerificationFailure));

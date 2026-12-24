@@ -1,0 +1,4 @@
+# Recovery starts the default and hal classes, but QTI belongs to early_hal.
+# Start only the boot HAL after servicemanager has been launched.
+on boot
+    start vendor.boot-qti

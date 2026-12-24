@@ -24,6 +24,10 @@ PRODUCT_COPY_FILES += \
     device/nubia/NX809J/permissions/com.resurrectedremix.feature.nx809j_edl.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/com.resurrectedremix.feature.nx809j_edl.xml
 endif
 
+# Only start QTI boot control in the RR recovery ramdisk.
+PRODUCT_COPY_FILES += \
+    device/nubia/NX809J/nx809j-boot-control.rc:$(TARGET_COPY_OUT_RECOVERY)/root/system/etc/init/nx809j-boot-control.rc
+
 $(call inherit-product, device/nubia/NX809J/device.mk)
 $(call inherit-product, vendor/rr/config/common_full_phone.mk)
 

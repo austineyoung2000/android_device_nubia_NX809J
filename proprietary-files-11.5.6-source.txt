@@ -2982,3 +2982,7 @@ vendor/lib64/vendor.zte.acousticservice-V1-ndk.so
 vendor/lib64/vendor.zte.hardware.camera.transfer-V3-ndk.so
 vendor/lib64/vendor.zte.nook.modem-V2-ndk.so
 vendor/lib64/zteva_plugin.so
+
+# Source-vendor installed parity audit: retain the CNE JNI link's real target and companion.
+vendor/lib64/libvndfwk_detect_jni.qti.so
+vendor/lib64/libvndfwk_detect_jni.qti_vendor.so

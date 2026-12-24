@@ -58,6 +58,25 @@ print("Verified the generated vendor owns the extracted Nubia GPU JNI library.")
 for f, expected in report["generated_makefiles"].items():
     assert hashlib.sha256((root / f).read_bytes()).hexdigest() == expected, f
 print("Verified generated makefiles and recorded build selections.")
+retention = report.get("runtime_retention")
+if not retention:
+    sys.exit("Fresh runtime-retention extraction required before this probe")
+stock = Path(report["raw_dump_path"]) / "vendor"
+for name, expected in retention["configs"].items():
+    for f in (stock / name, root / "stock-runtime" / name):
+        if not f.is_file() or f.is_symlink() or hashlib.sha256(f.read_bytes()).hexdigest() != expected:
+            sys.exit("Retained configuration hash mismatch: " + str(f))
+for name, target in retention["symlinks"].items():
+    path = stock / name
+    if not path.is_symlink() or path.readlink().as_posix() != target:
+        sys.exit("Retained stock link mismatch: " + name)
+for name in retention["extract_utils_libraries"]:
+    rel = "vendor/" + name
+    expected = report["present"][rel]["sha256"]
+    path = root / "proprietary" / rel
+    if not path.is_file() or path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+        sys.exit("Retained CNE library hash mismatch: " + name)
+print("Verified retained stock config, symlink and CNE library inputs.")
 PY
 
 # The experimental device branch has only extractor/README/manifest changes
@@ -448,7 +467,22 @@ review = [
     "lib64/vendor.qti.hardware.display.snapalloc-impl.so",
     "etc/vintf/manifest/mapper.qti.xml",
 ]
+retention = inventory["runtime_retention"]
+retention_failures = []
+for rel, expected in retention["configs"].items():
+    if describe(rel)["installed_sha256"] != expected:
+        retention_failures.append("config:" + rel)
+for rel, target in retention["symlinks"].items():
+    if il.get(rel) != target:
+        retention_failures.append("symlink:" + rel)
+for rel in retention["extract_utils_libraries"]:
+    if describe(rel)["installed_sha256"] != inventory["present"]["vendor/" + rel]["sha256"]:
+        retention_failures.append("library:" + rel)
 summary = {
+    "runtime_retention_configs": len(retention["configs"]),
+    "runtime_retention_symlinks": len(retention["symlinks"]),
+    "runtime_retention_libraries": len(retention["extract_utils_libraries"]),
+    "runtime_retention_failures": retention_failures,
     "status": "vendor-image-built-staging-review-only-not-flash-ready",
     "image": str(image), "image_size": image.stat().st_size, "image_sha256": sha(image),
     "v5_installed_contract_matches": all(x["matches"] for x in v5.values()),
@@ -464,6 +498,8 @@ summary = {
 print(json.dumps(summary, indent=2, sort_keys=True))
 print("Reports:", out)
 print("Staging inventory is not a verification of the final filesystem, AVB, SELinux, or VINTF. Do not flash.")
+if retention_failures:
+    sys.exit("Retained stock runtime stage verification failed; review summary.json")
 PY
     echo "Source vendor image built. No release OTA, flashing or production artifact pruning requested."
 fi

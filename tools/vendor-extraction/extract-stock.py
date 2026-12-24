@@ -16,6 +16,7 @@ RECIPE = Path("firmware/11.5.6/vendor-delta.json")
 CONTRACT = Path("native-display-v5.json")
 CANDIDATE = Path("proprietary-files-11.5.6-source.txt")
 MAKEFILES = ("Android.bp", "Android.mk", "BoardConfigVendor.mk", "NX809J-vendor.mk")
+RETENTION = Path("tools/vendor-extraction/runtime-retention.json")
 # A frozen VINTF interface already provided by RR's hardware/interfaces.
 # Preserve stock provenance, but let Soong own its vendor variant.
 SOURCE_INTERFACES = {
@@ -189,6 +190,73 @@ def copy_metadata(repo, stage):
         shutil.copy2(repo / name, stage / name)
     shutil.copytree(repo / "firmware/11.5.6", stage / "firmware/11.5.6")
 
+def retained_runtime(device, dump, blobs, direct, v5):
+    """Validate the explicit audited stock path policy without following links."""
+    policy = json.loads((device / RETENTION).read_text())
+    require(policy["format"] == 1 and policy["device"] == "NX809J"
+            and policy["stock_release"] == "11.5.6MR1-GB", "Wrong runtime retention policy")
+    configs, links, libraries, review = (policy[k] for k in
+        ("configs", "symlinks", "extract_utils_libraries", "remaining_review"))
+    names = list(configs) + list(links) + list(libraries) + list(review)
+    require(len(names) == len(set(names)) == policy["stock_missing_paths"],
+            "Retention policy paths overlap or accounting differs")
+    for name in names:
+        require(bool(re.fullmatch(r"[A-Za-z0-9_./@+-]+", name)) and
+                str(safe_rel("vendor/" + name)) == "vendor/" + name,
+                "Unsafe retention path: " + name)
+    special = {Path("vendor") / name for name in list(configs) + list(links)}
+    require(not special.intersection(set(blobs) | set(direct) | v5 |
+                                     set(SOURCE_INTERFACES) | set(SOURCE_CONFIGS)),
+            "Runtime retention overlaps an existing declared owner")
+    for name in libraries:
+        src = Path("vendor") / name
+        require(blobs.get(src) == src, "Missing extract-utils library declaration: " + name)
+    files = {}
+    for name in configs:
+        require(name.startswith("etc/"), "Only explicit configuration paths may use direct copy")
+        rel = Path("vendor") / name
+        require(regular(dump, rel), "Missing/nonregular stock configuration: " + name)
+        files[name] = sha(dump / rel)
+    for name, target in links.items():
+        path = dump / "vendor" / name
+        require(path.parent.resolve() == path.parent.absolute() and path.is_symlink()
+                and os.readlink(path) == target, "Stock symlink differs: " + name)
+        require(bool(re.fullmatch(r"[A-Za-z0-9_./@+-]+", target)) and
+                ".." not in Path(target).parts and os.path.normpath(target) == target,
+                "Unsafe/unclean symlink target: " + target)
+    return {"configs": files, "symlinks": links, "extract_utils_libraries": libraries,
+            "remaining_review": review, "policy_sha256": sha(device / RETENTION)}
+
+
+def generate_runtime(stage, dump, retention):
+    """Generate explicit copy rules and native Soong symlink modules."""
+    bp, mk = stage / "Android.bp", stage / "NX809J-vendor.mk"
+    bp_text, mk_text = bp.read_text(), mk.read_text()
+    bp_add, mk_add = [], ["\n# Verified stock runtime configuration and symlink retention."]
+    for name, expected in sorted(retention["configs"].items()):
+        rel = Path(name)
+        dst = stage / "stock-runtime" / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        require(dst.parent.resolve() == dst.parent.absolute() and not dst.exists()
+                and not dst.is_symlink(), "Conflicting config source: " + name)
+        shutil.copy2(dump / "vendor" / rel, dst)
+        require(sha(dst) == expected, "Configuration changed during copy: " + name)
+        mk_add.append("PRODUCT_COPY_FILES += vendor/nubia/NX809J/stock-runtime/" +
+                      name + ":$(TARGET_COPY_OUT_VENDOR)/" + name)
+    for name, target in sorted(retention["symlinks"].items()):
+        module = "nx809j_stock_link_" + hashlib.sha256(name.encode()).hexdigest()[:24]
+        require(module not in bp_text and module not in mk_text, "Duplicate symlink module")
+        bp_add.append("\ninstall_symlink {\n"
+                      "    name: " + json.dumps(module) + ",\n"
+                      "    soc_specific: true,\n"
+                      "    installed_location: " + json.dumps(name) + ",\n"
+                      "    symlink_target: " + json.dumps(target) + ",\n"
+                      "}\n")
+        mk_add.append("PRODUCT_PACKAGES += " + module)
+    bp.write_text(bp_text + "".join(bp_add))
+    mk.write_text(mk_text + "\n".join(mk_add) + "\n")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--root", type=Path, default=next((p for p in Path(__file__).resolve().parents if (p / DEVICE).is_dir()), Path.cwd()))
@@ -302,7 +370,12 @@ def main():
         for p, provider in SOURCE_CONFIGS.items() if regular(dump, p)
     }
     require(len(source_configs) == len(SOURCE_CONFIGS), "Missing stock source-owned config comparison input")
-    selected = set(blobs.values()) | v5 | set(direct) | set(SOURCE_INTERFACES) | set(SOURCE_CONFIGS)
+    retention = retained_runtime(device, dump, blobs, direct, v5)
+    if reused:
+        require(previous.get("runtime_retention") == retention,
+                "Earlier dump has no matching runtime-retention receipts; run fresh extraction")
+    selected = (set(blobs.values()) | v5 | set(direct) | set(SOURCE_INTERFACES) | set(SOURCE_CONFIGS)
+                | {Path("vendor") / name for name in list(retention["configs"]) + list(retention["symlinks"])})
     stock_unlisted = []
     for base, dirs, files in os.walk(dump / "vendor", followlinks=False):
         for name in files + [d for d in dirs if (Path(base) / d).is_symlink()]:
@@ -319,6 +392,7 @@ def main():
         "direct_copy_present": direct_present, "direct_copy_missing": direct_missing,
         "source_interface_replacements": source_interfaces,
         "source_config_replacements": source_configs,
+        "runtime_retention": retention,
         "unresolved_direct_device_paths": sorted(direct_review),
         "input_sha256": expected["sha256"], "device": "NX809J",
         "candidate_entries": len(blobs), "present": present, "missing": missing,
@@ -406,6 +480,14 @@ def main():
         f.write("\n# Install the verified RR provider instead of a duplicate proprietary config.\n")
         for provider in SOURCE_CONFIGS.values():
             f.write("PRODUCT_PACKAGES += " + provider["module"] + "\n")
+    generate_runtime(staged_vendor, dump, retention)
+    for name in retention["extract_utils_libraries"]:
+        rel = Path("vendor") / name
+        require(sha(staged_vendor / "proprietary" / rel) == present[str(rel)]["sha256"],
+                "CNE JNI library changed during extraction: " + name)
+    print("Retained stock runtime configs:", len(retention["configs"]),
+          "symlink declarations:", len(retention["symlinks"]),
+          "CNE libraries:", len(retention["extract_utils_libraries"]), flush=True)
     report["status"] = "generated-candidate-needs-build-and-runtime-review"
     report["generated_makefiles"] = {name: sha(staged_vendor / name) for name in MAKEFILES}
     report["unresolved_direct_device_paths"] = [

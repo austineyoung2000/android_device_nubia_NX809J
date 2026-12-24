@@ -54,6 +54,29 @@ def file_list(path):
         result[dst] = src
     return result
 
+def direct_copy_rules(device):
+    """Discover literal stock PCF sources without treating comments as rules."""
+    refs = {}
+    pattern = re.compile(
+        r"vendor/nubia/NX809J/proprietary/(vendor/[^:\s\\]+):"
+        r"\$\(TARGET_COPY_OUT_VENDOR\)/([^\s\\]+)"
+    )
+    prefix = "vendor/nubia/NX809J/proprietary/"
+    for mk in sorted(device.rglob("*.mk")):
+        for original in mk.read_text(errors="replace").splitlines():
+            line = original.split("#", 1)[0]
+            matches = list(pattern.finditer(line))
+            require(line.count(prefix) == len(matches),
+                    "Review nonliteral proprietary reference in " + str(mk.relative_to(device)) + ": " + line.strip())
+            for match in matches:
+                src = safe_rel(match.group(1))
+                dst = safe_rel("vendor/" + match.group(2))
+                require(src == dst, "Review nonidentical direct source/destination: " + match.group(0))
+                require(src not in refs, "Duplicate manual copy destination: " + str(src))
+                refs[src] = [str(mk.relative_to(device))]
+    require(refs, "No manual stock copy rules found; review the device makefiles")
+    return refs
+
 def regular(root, rel):
     p = root / rel
     return p.is_file() and not p.is_symlink() and p.resolve() == p.absolute()
@@ -94,6 +117,9 @@ def main():
     blobs = file_list(device / CANDIDATE)
     v5 = {Path("vendor") / p for p in contract["files"]}
     require(not v5.intersection(blobs), "Candidate attempts to replace an eight-file V5 target")
+    direct = direct_copy_rules(device)
+    require(not set(direct).intersection(blobs), "Manual copy targets overlap extract-utils targets")
+    require(not set(direct).intersection(v5), "Manual copy targets overlap source-built V5")
     out.mkdir(parents=True)
     images = out / "images"
     images.mkdir()
@@ -127,6 +153,12 @@ def main():
                     and entry.get("sha256") == sha(dump / src),
                     "Earlier dump lacks a verified matching source: " + str(src)
                     + " (run a fresh extraction instead)")
+        recorded_direct = previous.get("direct_copy_present", {})
+        for src in direct:
+            entry = recorded_direct.get(str(src), {})
+            require(regular(dump, src) and entry.get("sha256") == sha(dump / src),
+                    "Earlier dump lacks a verified manual-copy source: " + str(src)
+                    + " (run a fresh extraction instead)")
         print("Reusing verified raw dump:", dump, flush=True)
     else:
         dump = out / "dump"
@@ -138,29 +170,27 @@ def main():
             present[str(dst)] = {"source": str(src), "sha256": sha(dump / src)}
         else:
             missing[str(dst)] = str(src)
-    selected = set(blobs.values()) | v5
+    direct_present = {
+        str(p): {"source": str(p), "sha256": sha(dump / p)}
+        for p in sorted(direct) if regular(dump, p)
+    }
+    direct_missing = sorted(str(p) for p in direct if str(p) not in direct_present)
+    selected = set(blobs.values()) | v5 | set(direct)
     stock_unlisted = []
     for base, dirs, files in os.walk(dump / "vendor", followlinks=False):
         for name in files + [d for d in dirs if (Path(base) / d).is_symlink()]:
             rel = (Path(base) / name).relative_to(dump)
             if rel not in selected:
                 stock_unlisted.append(str(rel))
-    # List direct literal proprietary references in device makefiles outside
-    # the extract-utils list. Never silently import them from the old repo.
-    direct = {}
-    pattern = re.compile(r"vendor/nubia/NX809J/proprietary/([A-Za-z0-9_./+@-]+)")
-    for mk in device.rglob("*.mk"):
-        for match in pattern.finditer(mk.read_text(errors="replace")):
-            p = Path(match.group(1))
-            direct.setdefault(str(p), set()).add(str(mk.relative_to(device)))
     direct_review = {
-        p: {"referenced_by": sorted(refs),
-            "in_candidate": Path(p) in blobs,
-            "in_stock_vendor": regular(dump, Path(p)) if p.startswith("vendor/") else False}
+        str(p): {"referenced_by": refs, "in_candidate": p in blobs,
+                 "in_stock_vendor": str(p) in direct_present}
         for p, refs in sorted(direct.items())
     }
     report = {
         "direct_device_makefile_references": direct_review,
+        "direct_copy_present": direct_present, "direct_copy_missing": direct_missing,
+        "unresolved_direct_device_paths": sorted(direct_review),
         "input_sha256": expected["sha256"], "device": "NX809J",
         "candidate_entries": len(blobs), "present": present, "missing": missing,
         "stock_unlisted": sorted(stock_unlisted), "source_built_v5": sorted(map(str, v5)),
@@ -169,12 +199,15 @@ def main():
     }
     dump_json(out / "inventory.json", report)
     (out / "missing.txt").write_text("".join(f"{d}\t{s}\n" for d, s in missing.items()))
+    (out / "direct-copy-missing.txt").write_text("".join(p + "\n" for p in direct_missing))
     (out / "stock-unlisted.txt").write_text("".join(s + "\n" for s in sorted(stock_unlisted)))
     print(f"Declared: {len(blobs)}; stock files found: {len(present)}; missing: {len(missing)}")
+    print(f"Manual direct-copy sources: {len(direct)}; stock files found: {len(direct_present)}; missing: {len(direct_missing)}")
     print("Inventory:", out / "inventory.json")
     if not a.generate:
         return
     require(not missing, "Unresolved source paths; review missing.txt (no old-blob fallback)")
+    require(not direct_missing, "Unresolved manual stock sources; review direct-copy-missing.txt")
     # Extract-utils derives the Android root from its own real path. Copy it
     # into staging (do not symlink it); only the read-only tools are shared.
     stage = out / "source-root"
@@ -208,6 +241,21 @@ def main():
                 "Extraction did not generate " + name)
     for p in v5:
         require(not (staged_vendor / "proprietary" / p).exists(), "Unexpected V5 prebuilt " + str(p))
+    # Existing device PRODUCT_COPY_FILES rules own these destinations.
+    # Keep the raw source files outside proprietary-files.txt, so extract-utils
+    # does not generate competing install rules or apply ELF fixups to them.
+    direct_hashes = {}
+    for p in sorted(direct):
+        dst = staged_vendor / "proprietary" / p
+        require(not dst.exists() and not dst.is_symlink(),
+                "Manual copy source overlaps generated output: " + str(p))
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        require(dst.parent.resolve() == dst.parent.absolute(), "Unsafe generated parent path: " + str(p))
+        shutil.copy2(dump / p, dst)
+        digest = sha(dst)
+        require(digest == direct_present[str(p)]["sha256"],
+                "Manual copy digest differs from raw stock: " + str(p))
+        direct_hashes[str(p)] = digest
     copy_metadata(vendor, staged_vendor)
     mk = staged_vendor / "NX809J-vendor.mk"
     with mk.open("a") as f:
@@ -217,10 +265,13 @@ def main():
     report["unresolved_direct_device_paths"] = [
         p for p in direct_review if not regular(staged_vendor / "proprietary", Path(p))
     ]
+    require(not report["unresolved_direct_device_paths"], "Unresolved manual copy destinations")
+    report["generated_direct_copy_sha256"] = direct_hashes
     report["generated_blob_sha256"] = {
         str(p): sha(staged_vendor / "proprietary" / p) for p in sorted(blobs)
     }
     dump_json(out / "inventory.json", report)
+    print(f"Preserved {len(direct_hashes)} byte-identical manual stock sources; unresolved direct paths: 0")
     print("Generated candidate:", staged_vendor)
     print("Do NOT replace the production vendor or flash a build yet. Review generated rules and missing runtime paths first.")
 

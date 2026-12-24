@@ -77,12 +77,14 @@ def direct_copy_rules(device):
     require(refs, "No manual stock copy rules found; review the device makefiles")
     return refs
 
-# These five build selections are present in the boot-tested production tree
+# These six build selections are present in the boot-tested production tree
 # (vendor commit 2bfeeb3fa255730175ec9f1276148b6cda187cc1). The previous
 # vendor's generated file was edited manually, so extract-utils alone does
 # not preserve them. Keep explicit build ownership without changing blobs.
 SOURCE_PREFERRED = {"libaudioeffecthal.qti", "libdisplayconfig.qti", "libdisplaydebug"}
 DISABLED_FRAGMENTS = {"Manifest_IAGM.xml", "Manifest_IPAL.xml"}
+OVERRIDE_MODULE = "libtensorflowlite_jni_nubia_vendor"
+OVERRIDDEN_MODULE = "libtensorflowlite_jni"
 
 def restore_build_selections(stage):
     bp = stage / "Android.bp"
@@ -93,9 +95,25 @@ def restore_build_selections(stage):
     def patch(m):
         block = m[0]
         names = re.findall(r'(?m)^    name: "([^"]+)",[ \t]*$', block)
-        if len(names) != 1 or names[0] not in wanted:
+        if len(names) != 1:
             return block
         name = names[0]
+        if name == OVERRIDE_MODULE:
+            require(name not in applied, "Duplicate Nubia TensorFlow module")
+            require(re.search(r'(?m)^    stem: "libtensorflowlite_jni",', block),
+                    "Review changed Nubia TensorFlow install stem")
+            require('"proprietary/vendor/lib64/libtensorflowlite_jni.so"' in block,
+                    "Review changed Nubia TensorFlow source path")
+            overrides = re.findall(r"(?m)^    overrides:\s*\[([\s\S]*?)\],", block)
+            if overrides:
+                require(len(overrides) == 1 and re.findall(r'"([^"]+)"', overrides[0]) == [OVERRIDDEN_MODULE],
+                        "Review competing Nubia TensorFlow overrides")
+            else:
+                block = re.sub(r"(?m)^}[ \t]*$", '    overrides: [\n        "libtensorflowlite_jni",\n    ],\n}', block)
+            applied[name] = {"overrides": [OVERRIDDEN_MODULE]}
+            return block
+        if name not in wanted:
+            return block
         require(name not in applied, "Duplicate module needing selection: " + name)
         prop = wanted[name]
         pattern = rf"(?m)^    {prop}:.*$"
@@ -111,8 +129,9 @@ def restore_build_selections(stage):
         return block
     content = re.sub(r"(?m)^[A-Za-z_][A-Za-z_0-9]*[ \t]*\{[ \t]*\n[\s\S]*?^}[ \t]*$",
                      patch, bp.read_text())
-    require(set(applied) == set(wanted), "Generated modules changed: " +
-            ", ".join(sorted(set(wanted) - set(applied))))
+    expected = set(wanted) | {OVERRIDE_MODULE}
+    require(set(applied) == expected, "Generated modules changed: " +
+            ", ".join(sorted(expected - set(applied))))
     # Disabled manifests must not be selected by PRODUCT_PACKAGES; source
     # providers own the installed fragments. Do not drop their stock files.
     lines = mk.read_text().splitlines(keepends=True)

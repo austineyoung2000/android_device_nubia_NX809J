@@ -241,8 +241,21 @@ def generate_runtime(stage, dump, retention):
                 and not dst.is_symlink(), "Conflicting config source: " + name)
         shutil.copy2(dump / "vendor" / rel, dst)
         require(sha(dst) == expected, "Configuration changed during copy: " + name)
-        mk_add.append("PRODUCT_COPY_FILES += vendor/nubia/NX809J/stock-runtime/" +
-                      name + ":$(TARGET_COPY_OUT_VENDOR)/" + name)
+        if name == "etc/vintf/manifest/mapper.qti.xml":
+            # VINTF must be installed via Soong's assembler, not a raw PCF.
+            module = "nx809j_stock_mapper_vintf_fragment"
+            require(module not in bp_text and module not in mk_text, "Duplicate mapper VINTF module")
+            bp_add.append("\n" + "vintf_fragment {\n"
+                          "    name: " + json.dumps(module) + ",\n"
+                          "    soc_specific: true,\n"
+                          "    src: " + json.dumps("stock-runtime/" + name) + ",\n"
+                          "}\n")
+            mk_add.append("PRODUCT_PACKAGES += " + module)
+        else:
+            require(not name.startswith("etc/vintf/"),
+                    "Unreviewed VINTF config must not use PRODUCT_COPY_FILES: " + name)
+            mk_add.append("PRODUCT_COPY_FILES += vendor/nubia/NX809J/stock-runtime/" +
+                          name + ":$(TARGET_COPY_OUT_VENDOR)/" + name)
     for name, target in sorted(retention["symlinks"].items()):
         module = "nx809j_stock_link_" + hashlib.sha256(name.encode()).hexdigest()[:24]
         require(module not in bp_text and module not in mk_text, "Duplicate symlink module")

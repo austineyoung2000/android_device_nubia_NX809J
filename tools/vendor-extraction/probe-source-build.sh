@@ -404,7 +404,8 @@ else
         { echo "Build returned success but vendor image or staging directory is missing" >&2; exit 1; }
     python3 - "$WORK" "$PRODUCT" <<'PY'
 from pathlib import Path
-import hashlib, json, os, sys
+import hashlib, json, os, re, sys
+import xml.etree.ElementTree as ET
 
 work, product = map(Path, sys.argv[1:])
 inventory = json.loads((work / "inventory.json").read_text())
@@ -469,8 +470,49 @@ review = [
 ]
 retention = inventory["runtime_retention"]
 retention_failures = []
+mapper = "etc/vintf/manifest/mapper.qti.xml"
+mapper_result = {"stock_sha256": retention["configs"][mapper],
+                 "installed_sha256": describe(mapper)["installed_sha256"],
+                 "declaration_matches": False}
+
+def native_mapper_signature(path):
+    root = ET.parse(path).getroot()
+    # assemble_vintf may normalize its schema version, whitespace/comments,
+    # and emit the redundant 5.0 version element. No other semantic change
+    # to this single native HAL declaration is permitted.
+    if (root.tag != "manifest" or root.get("type") != "device"
+            or not re.fullmatch(r"[0-9]+\.[0-9]+", root.get("version", ""))
+            or set(root.attrib) != {"version", "type"} or len(root) != 1):
+        raise ValueError("Unexpected mapper manifest root: " + str(path))
+    hal = root[0]
+    if hal.tag != "hal" or hal.attrib != {"format": "native"}:
+        raise ValueError("Unexpected mapper HAL format: " + str(path))
+    items = []
+    for child in hal:
+        if child.attrib or len(child):
+            raise ValueError("Unexpected nested mapper declaration")
+        item = (child.tag, (child.text or "").strip())
+        if item == ("version", "5.0"):
+            continue
+        items.append(item)
+    if sorted(items) != [("fqname", "@5.0/qti"), ("name", "mapper")]:
+        raise ValueError("Unexpected mapper HAL name or fqname: " + str(path))
+    if len(hal.findall("version")) > 1:
+        raise ValueError("Duplicate mapper version declaration")
+    return ("device", "native", "mapper", "@5.0/qti")
+
+try:
+    if (mapper_result["installed_sha256"] is not None
+            and sha(dump / mapper) == mapper_result["stock_sha256"]
+            and native_mapper_signature(dump / mapper) == native_mapper_signature(stage / mapper)):
+        mapper_result["declaration_matches"] = True
+except (ValueError, ET.ParseError, OSError) as exc:
+    mapper_result["error"] = str(exc)
 for rel, expected in retention["configs"].items():
-    if describe(rel)["installed_sha256"] != expected:
+    if rel == mapper:
+        if not mapper_result["declaration_matches"]:
+            retention_failures.append("vintf_fragment:" + rel)
+    elif describe(rel)["installed_sha256"] != expected:
         retention_failures.append("config:" + rel)
 for rel, target in retention["symlinks"].items():
     if il.get(rel) != target:
@@ -483,6 +525,7 @@ summary = {
     "runtime_retention_symlinks": len(retention["symlinks"]),
     "runtime_retention_libraries": len(retention["extract_utils_libraries"]),
     "runtime_retention_failures": retention_failures,
+    "mapper_vintf_fragment": mapper_result,
     "status": "vendor-image-built-staging-review-only-not-flash-ready",
     "image": str(image), "image_size": image.stat().st_size, "image_sha256": sha(image),
     "v5_installed_contract_matches": all(x["matches"] for x in v5.values()),

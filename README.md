@@ -25,6 +25,28 @@ and modem AIDL libraries, new init/VINTF fragments and vendor SELinux policy.
 The build-time proprietary definitions remain pinned to V5; the full vendor
 migration happens at the hybrid packaging stage, not `m vendorimage`.
 
+## Reproducible manual and delta inputs
+
+The exact same audited July stock vendor can now be staged without XDelta when
+a developer already has the correct image. Run the matching experimental
+helper, deliberately setting the direct input variable:
+
+```sh
+NX809J_VENDOR_1156_IMAGE="$HOME/nx809j-11.5.6-vendor-audit/images/vendor_a.img" \
+  nx809j-ota-1156 --native-v5 --update --vintf-only
+```
+
+Unset the variable (or do not set it) to use the local verified 109 MiB delta.
+Both methods check the same vendor hash/size and verify the hashtree before
+the unchanged eight native V5 replacements; the receipt records the input
+method. The direct input is never edited. See the matching public vendor
+tree's [firmware/11.5.6 guide](https://github.com/austineyoung2000/android_vendor_nubia_NX809J/tree/nx809j-rr17-vendor-11.5.6-exp/firmware/11.5.6)
+for the full stock-to-stock inventory, source blob review/export tool and
+old-versus-new ODM/DLKM audit. Generated build definitions intentionally
+remain V5-compatible until the source-blob review and experimental vendor
+boot validation are complete. Do not use `extract-files.py` to overwrite
+the original V5 branch. Do not sync this revision in the middle of a build.
+
 ---
 
 # Resurrected Remix 17 — RedMagic 11 Pro (NX809J)

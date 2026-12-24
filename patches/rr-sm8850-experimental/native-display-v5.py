@@ -326,18 +326,32 @@ def apply_overlay(root, host_bin, w, images, expected, archive):
     vendor = images/"vendor.img"
     check(vendor.stat().st_size == DONOR_SIZE and sha(vendor) == DONOR_SHA,
           "Wrong pinned 11.0.18 donor vendor")
-    delta = Path.home()/DELTA_DIR/"vendor.xdelta"
-    regular(delta)
-    check(0 < delta.stat().st_size <= NEW_VENDOR["size"] + 64*1024*1024,
-          "Unexpected vendor delta size")
-    check(shutil.which("xdelta3") is not None, "Install xdelta3")
-    os.environ.pop("XDELTA", None)
     stock_dir = w/"stock-1156"
     stock_dir.mkdir()
     stock = stock_dir/"vendor.img"
-    run("xdelta3", "-d", "-B", "536870912", "-s", vendor, delta, stock)
+    direct = os.environ.get("NX809J_VENDOR_1156_IMAGE")
+    delta_hash = None
+    if direct:
+        source = Path(direct).expanduser()
+        check(source.is_absolute(), "Use an absolute NX809J_VENDOR_1156_IMAGE path")
+        regular(source)
+        check(source.stat().st_size == NEW_VENDOR["size"] and sha(source) == NEW_VENDOR["sha256"],
+              "Supplied stock vendor image differs from audited 11.5.6")
+        shutil.copyfile(source, stock)
+        method = "direct-stock-image"
+    else:
+        delta = Path.home()/DELTA_DIR/"vendor.xdelta"
+        regular(delta)
+        check(0 < delta.stat().st_size <= NEW_VENDOR["size"] + 64*1024*1024,
+              "Unexpected vendor delta size")
+        check(shutil.which("xdelta3") is not None, "Install xdelta3")
+        os.environ.pop("XDELTA", None)
+        delta_hash = sha(delta)
+        run("xdelta3", "-d", "-B", "536870912", "-s", vendor, delta, stock)
+        check(sha(delta) == delta_hash, "Delta changed during reconstruction")
+        method = "xdelta3-vcdiff"
     check(stock.stat().st_size == NEW_VENDOR["size"] and sha(stock) == NEW_VENDOR["sha256"],
-          "Decoded vendor does not match the verified 11.5.6 stock image")
+          "Staged vendor does not match the verified 11.5.6 stock image")
     run(host_bin/"avbtool", "verify_image", "--image", stock)
     print("Verified exact 11.5.6 vendor and its hashtree.", flush=True)
     stock_tree = w/"STOCK_1156_VENDOR"
@@ -362,7 +376,7 @@ def apply_overlay(root, host_bin, w, images, expected, archive):
     run(host_bin/"fsck.erofs", "--extract="+str(w/"VENDOR"), vendor)
     matched(before, inventory(w/"VENDOR", metadata=False), PINS)
     expected["vendor"] = (NEW_VENDOR["size"], record["candidate_sha256"])
-    record.update(source_vendor_sha256=DONOR_SHA, delta_sha256=sha(delta),
+    record.update(source_vendor_sha256=DONOR_SHA, delta_sha256=delta_hash, vendor_input_method=method,
                   baseline="11.5.6MR1-GB-vendor-only-experimental",
                   unchanged_partitions=sorted(n for n in expected if n != "vendor"))
     receipt.write_text(json.dumps(record, indent=2, sort_keys=True)+"\n")

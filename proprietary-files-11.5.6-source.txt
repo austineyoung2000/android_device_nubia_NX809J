@@ -2279,8 +2279,7 @@ vendor/etc/camera/beautiful_app/preference_beautify2.json
 vendor/etc/camera/beautiful_app/preference_beautify3.json
 vendor/etc/camera/blush_gloss_lut.cng
 vendor/etc/camera/burstsr_x1_5_f4_192_192_4Binary.bin
-vendor/etc/camera/burstsr_x1_5_f4_608_608_4Binary.bin
-vendor/etc/camera/burstsr_x2_f4_528_528_4Binary.bin
+vendor/etc/camera/burstsr_x1_5_f4_192_192_4_cam30Binary.bin
 vendor/etc/camera/camera_family_resources/family_demo_elecfnovideo.mp4
 vendor/etc/camera/camera_family_resources/family_demo_freezevideo.mp4
 vendor/etc/camera/camera_family_resources/family_demo_hitcock.mp4

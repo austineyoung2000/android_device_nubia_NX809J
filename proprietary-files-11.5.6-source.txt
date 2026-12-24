@@ -2982,11 +2982,3 @@ vendor/lib64/vendor.zte.acousticservice-V1-ndk.so
 vendor/lib64/vendor.zte.hardware.camera.transfer-V3-ndk.so
 vendor/lib64/vendor.zte.nook.modem-V2-ndk.so
 vendor/lib64/zteva_plugin.so
-vendor/overlay/aimemoryOverlayColor/aimemoryOverlayColor.apk
-vendor/overlay/aimemoryOverlayShape/aimemoryOverlayShape.apk
-vendor/overlay/beautifyadapterOverlayColor/beautifyadapterOverlayColor.apk
-vendor/overlay/beautifyadapterOverlayShape/beautifyadapterOverlayShape.apk
-vendor/overlay/personalagentOverlayColor/personalagentOverlayColor.apk
-vendor/overlay/personalagentOverlayShape/personalagentOverlayShape.apk
-vendor/overlay/ztedfsOverlayColor/ztedfsOverlayColor.apk
-vendor/overlay/ztedfsOverlayShape/ztedfsOverlayShape.apk

@@ -71,6 +71,7 @@ def main():
     source.add_argument("--vendor-image", type=Path, help="Exact audited extracted vendor_a.img")
     ap.add_argument("--bin", type=Path, help="RR host tools directory (default out/host/linux-x86/bin)")
     ap.add_argument("--work", type=Path, required=True, help="New directory OUTSIDE the RR checkout")
+    ap.add_argument("--reuse-work", type=Path, help="Reuse an earlier verified raw dump and per-file inventory; does not reuse generated files")
     ap.add_argument("--generate", action="store_true", help="Generate blobs and makefiles only in the isolated staging root")
     a = ap.parse_args()
     root = a.root.resolve()
@@ -108,9 +109,29 @@ def main():
     verify.symlink_to(image)
     run(b / "avbtool", "verify_image", "--image", verify)
     run(b / "fsck.erofs", image)
-    dump = out / "dump"
-    dump.mkdir()
-    run(b / "fsck.erofs", "--extract=" + str(dump / "vendor"), image)
+    reused = None
+    if a.reuse_work:
+        reused = a.reuse_work.resolve(strict=True)
+        require(reused != out and not reused.is_relative_to(root), "Reuse an earlier external extraction directory")
+        previous = json.loads((reused / "inventory.json").read_text())
+        require(previous["device"] == "NX809J" and previous["input_sha256"] == expected["sha256"],
+                "Earlier inventory does not match the pinned stock image")
+        dump = reused / "dump"
+        require(dump.is_dir() and not dump.is_symlink(), "Earlier raw dump is unavailable")
+        # Rehash every current declared source and compare it to the recorded
+        # verified stock extraction. Never reuse the partially generated vendor.
+        recorded = previous["present"]
+        for dst, src in blobs.items():
+            entry = recorded.get(str(dst), {})
+            require(entry.get("source") == str(src) and regular(dump, src)
+                    and entry.get("sha256") == sha(dump / src),
+                    "Earlier dump lacks a verified matching source: " + str(src)
+                    + " (run a fresh extraction instead)")
+        print("Reusing verified raw dump:", dump, flush=True)
+    else:
+        dump = out / "dump"
+        dump.mkdir()
+        run(b / "fsck.erofs", "--extract=" + str(dump / "vendor"), image)
     present, missing = {}, {}
     for dst, src in sorted(blobs.items()):
         if regular(dump, src):
@@ -144,6 +165,7 @@ def main():
         "candidate_entries": len(blobs), "present": present, "missing": missing,
         "stock_unlisted": sorted(stock_unlisted), "source_built_v5": sorted(map(str, v5)),
         "status": "inventory-only", "runtime_validated": False,
+        "raw_dump_path": str(dump), "reused_work": str(reused) if reused else None,
     }
     dump_json(out / "inventory.json", report)
     (out / "missing.txt").write_text("".join(f"{d}\t{s}\n" for d, s in missing.items()))
@@ -173,6 +195,7 @@ def main():
     env = os.environ.copy()
     env["PYTHONPATH"] = str(stage / "tools/extract-utils")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    print("Extract-utils detailed log:", out / "extract-utils.log", flush=True)
     with (out / "extract-utils.log").open("w") as log:
         run(sys.executable, staged_device / "extract-files.py", "--no-cleanup", dump,
             cwd=staged_device, env=env, stdout=log, stderr=subprocess.STDOUT)

@@ -328,8 +328,19 @@ def main():
         previous = json.loads((reused / "inventory.json").read_text())
         require(previous["device"] == "NX809J" and previous["input_sha256"] == expected["sha256"],
                 "Earlier inventory does not match the pinned stock image")
-        dump = reused / "dump"
-        require(dump.is_dir() and not dump.is_symlink(), "Earlier raw dump is unavailable")
+        # Repeated probes may reuse the same original verified extraction.
+        # Only follow its recorded canonical external dump, never a generated
+        # vendor tree or a symlink. The originating receipt must agree.
+        dump = Path(previous["raw_dump_path"])
+        require(dump.is_absolute() and dump.name == "dump" and dump.is_dir()
+                and not dump.is_symlink() and dump.resolve(strict=True) == dump
+                and not dump.is_relative_to(root) and not dump.is_relative_to(out)
+                and not out.is_relative_to(dump),
+                "Earlier raw dump is unavailable or unsafe; run a fresh extraction")
+        origin = json.loads((dump.parent / "inventory.json").read_text())
+        require(origin["device"] == "NX809J" and origin["input_sha256"] == expected["sha256"]
+                and origin["raw_dump_path"] == str(dump),
+                "Original raw dump receipt does not match the pinned vendor image")
         # Rehash every current declared source and compare it to the recorded
         # verified stock extraction. Never reuse the partially generated vendor.
         recorded = previous["present"]

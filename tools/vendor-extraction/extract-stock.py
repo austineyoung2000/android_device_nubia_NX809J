@@ -241,6 +241,7 @@ def generate_runtime(stage, dump, retention):
     bp, mk = stage / "Android.bp", stage / "NX809J-vendor.mk"
     bp_text, mk_text = bp.read_text(), mk.read_text()
     bp_add, mk_add = [], ["\n# Verified stock runtime configuration and symlink retention."]
+    mapper_provider = {}
     for name, expected in sorted(retention["configs"].items()):
         rel = Path(name)
         dst = stage / "stock-runtime" / rel
@@ -250,15 +251,15 @@ def generate_runtime(stage, dump, retention):
         shutil.copy2(dump / "vendor" / rel, dst)
         require(sha(dst) == expected, "Configuration changed during copy: " + name)
         if name == "etc/vintf/manifest/mapper.qti.xml":
-            # VINTF must be installed via Soong's assembler, not a raw PCF.
-            module = "nx809j_stock_mapper_vintf_fragment"
-            require(module not in bp_text and module not in mk_text, "Duplicate mapper VINTF module")
-            bp_add.append("\n" + "vintf_fragment {\n"
-                          "    name: " + json.dumps(module) + ",\n"
-                          "    soc_specific: true,\n"
-                          "    src: " + json.dumps("stock-runtime/" + name) + ",\n"
-                          "}\n")
-            mk_add.append("PRODUCT_PACKAGES += " + module)
+            # The pinned RR mapper.qti source module already installs this
+            # VINTF fragment. Keep a hashed stock comparison copy only.
+            # The probe checks the source declaration and final installed
+            # fragment; do not add a second installer or reselect a library.
+            mapper_provider = {
+                "path": name, "module": "mapper.qti",
+                "provider": "hardware/qcom-caf/sm8850/display/hal/gralloc/mapper.qti.xml",
+                "stock_sha256": expected,
+            }
         else:
             require(not name.startswith("etc/vintf/"),
                     "Unreviewed VINTF config must not use PRODUCT_COPY_FILES: " + name)
@@ -298,7 +299,7 @@ def generate_runtime(stage, dump, retention):
         mk_add.append("PRODUCT_PACKAGES += " + module)
     bp.write_text(bp_text + "".join(bp_add))
     mk.write_text(mk_text + "\n".join(mk_add) + "\n")
-    return source_rfs, source_cne_link
+    return source_rfs, source_cne_link, mapper_provider
 
 
 def main():
@@ -555,10 +556,12 @@ def main():
         f.write("\n# RR owns vendor variant of the CNE JNI library; keep stock companion.\n")
         for provider in SOURCE_RUNTIME_LIBRARIES.values():
             f.write("PRODUCT_PACKAGES += " + provider["module"] + ".vendor\n")
-    report["source_rfs_symlink_providers"], report["source_cne_symlink_provider"] = generate_runtime(staged_vendor, dump, retention)
+    (report["source_rfs_symlink_providers"], report["source_cne_symlink_provider"],
+     report["source_mapper_vintf_provider"]) = generate_runtime(staged_vendor, dump, retention)
     require(len(report["source_rfs_symlink_providers"]) == 84 and
-            len(report["source_cne_symlink_provider"]) == 1,
-            "Unexpected source link provider inventory")
+            len(report["source_cne_symlink_provider"]) == 1 and
+            report["source_mapper_vintf_provider"].get("path") == "etc/vintf/manifest/mapper.qti.xml",
+            "Unexpected source provider inventory")
     print("Existing RR RFS link modules:", len(report["source_rfs_symlink_providers"]),
           "existing CNE link:", len(report["source_cne_symlink_provider"]), flush=True)
     for name in retention["extract_utils_libraries"]:

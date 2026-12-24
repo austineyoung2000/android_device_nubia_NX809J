@@ -43,6 +43,8 @@ def main():
     parser.add_argument("--expect-rfs-failure", action="store_true")
     parser.add_argument("--expect-retention-collisions", action="store_true",
                         help="Verify the previously observed 84 RFS and one CNE duplicate recipes")
+    parser.add_argument("--expect-mapper-failure", action="store_true",
+                        help="Verify only the previously observed mapper VINTF duplicate remains")
     args = parser.parse_args()
     policy = json.loads(Path(__file__).with_name("runtime-retention.json").read_text())
     duplicates = duplicate_recipes(args.installs)
@@ -76,6 +78,15 @@ def main():
     for name, rules in sorted(other.items()):
         print(name, "lines:", ", ".join(str(item["line"]) for item in rules))
     print("Report:", args.out)
+    if args.expect_mapper_failure:
+        mapper_path = "etc/vintf/manifest/mapper.qti.xml"
+        if set(duplicates) != {mapper_path} or len(duplicates[mapper_path]) != 2:
+            sys.exit("Mapper duplicate was not the sole identified collision; review report before rebuilding.")
+        for rule in duplicates[mapper_path]:
+            print(rule["line"], rule["rule"])
+            print("\n".join(rule["recipe"]))
+        print("Verified previous graph has only the known mapper VINTF destination collision.")
+        return
     if args.expect_retention_collisions:
         expected_rfs = {p for p in policy["symlinks"] if p.startswith("rfs/")}
         if set(rfs) != expected_rfs or len(expected_rfs) != 84 or not cne_matches_stock:

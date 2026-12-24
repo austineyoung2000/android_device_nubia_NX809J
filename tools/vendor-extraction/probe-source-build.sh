@@ -10,6 +10,7 @@ fi
 [[ $EUID != 0 ]] || { echo "Run as your normal build user, not root" >&2; exit 2; }
 
 SRC=$(pwd -P)
+TOOLS_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 WORK=$(realpath -- "$1")
 CANDIDATE="$WORK/source-root/vendor/nubia/NX809J"
 MOUNTPOINT="$SRC/vendor/nubia/NX809J"
@@ -21,9 +22,11 @@ DBASE="dff363861f078874ce2ced50b74090463f843791"
 [[ "$WORK" != "$SRC" && "$WORK" != "$SRC/"* ]] ||
     { echo "Extraction must remain outside the RR checkout" >&2; exit 1; }
 
-python3 - "$WORK" <<'PY'
+python3 - "$WORK" "$TOOLS_DIR" <<'PY'
 import hashlib, json, re, sys
 from pathlib import Path
+sys.path.insert(0, sys.argv[2])
+from mapper_vintf import native_mapper_signature
 work = Path(sys.argv[1])
 report = json.loads((work / "inventory.json").read_text())
 assert report["status"] == "generated-candidate-needs-build-and-runtime-review"
@@ -135,6 +138,23 @@ assert not re.search(r'(?m)^\s*installed_location:\s*"' + re.escape(cne_link_pat
 # The prior generated graph already selected this destination. Preserve
 # that selection without reselecting another JNI module.
 print("Verified the existing CNE link definition; no duplicate generated link.")
+mapper = "etc/vintf/manifest/mapper.qti.xml"
+mapper_entry = report["source_mapper_vintf_provider"]
+assert mapper_entry == {
+    "path": mapper, "module": "mapper.qti",
+    "provider": "hardware/qcom-caf/sm8850/display/hal/gralloc/mapper.qti.xml",
+    "stock_sha256": retention["configs"][mapper],
+}
+mapper_source = Path(mapper_entry["provider"])
+mapper_bp = mapper_source.with_name("Android.bp").read_text()
+mapper_blocks = re.findall(r"(?m)^cc_library_shared\s*\{\n[\s\S]*?^\}", mapper_bp)
+mapper_matches = [b for b in mapper_blocks if 'name: "mapper.qti",' in b]
+assert len(mapper_matches) == 1 and 'vendor: true,' in mapper_matches[0]
+assert 'vintf_fragments: ["mapper.qti.xml"],' in mapper_matches[0]
+assert "nx809j_stock_mapper_vintf_fragment" not in generated_bp + generated_mk
+assert "stock-runtime/" + mapper not in generated_bp + generated_mk
+assert native_mapper_signature(mapper_source) == native_mapper_signature(stock / mapper)
+print("Verified existing RR mapper.qti VINTF provider matches native stock mapper 5.0/qti.")
 print("Verified retained stock config, symlink and CNE library inputs.")
 PY
 
@@ -461,12 +481,14 @@ else
     PRODUCT="$SRC/$OUT/target/product/NX809J"
     [[ -s "$PRODUCT/vendor.img" && -d "$PRODUCT/vendor" ]] ||
         { echo "Build returned success but vendor image or staging directory is missing" >&2; exit 1; }
-    python3 - "$WORK" "$PRODUCT" <<'PY'
+    python3 - "$WORK" "$PRODUCT" "$TOOLS_DIR" <<'PY'
 from pathlib import Path
 import hashlib, json, os, re, sys
 import xml.etree.ElementTree as ET
+sys.path.insert(0, sys.argv[3])
+from mapper_vintf import native_mapper_signature
 
-work, product = map(Path, sys.argv[1:])
+work, product = map(Path, sys.argv[1:3])
 inventory = json.loads((work / "inventory.json").read_text())
 candidate = work / "source-root/vendor/nubia/NX809J"
 contract = json.loads((candidate / "native-display-v5.json").read_text())
@@ -525,6 +547,7 @@ review = [
     "bin/hw/vendor.qti.hardware.display.allocator-service",
     "bin/hw/vendor.qti.hardware.display.demura-service",
     "lib64/vendor.qti.hardware.display.snapalloc-impl.so",
+    "lib64/hw/mapper.qti.so",
     "etc/vintf/manifest/mapper.qti.xml",
 ]
 retention = inventory["runtime_retention"]
@@ -532,33 +555,8 @@ retention_failures = []
 mapper = "etc/vintf/manifest/mapper.qti.xml"
 mapper_result = {"stock_sha256": retention["configs"][mapper],
                  "installed_sha256": describe(mapper)["installed_sha256"],
+                 "provider": inventory["source_mapper_vintf_provider"],
                  "declaration_matches": False}
-
-def native_mapper_signature(path):
-    root = ET.parse(path).getroot()
-    # assemble_vintf may normalize its schema version, whitespace/comments,
-    # and emit the redundant 5.0 version element. No other semantic change
-    # to this single native HAL declaration is permitted.
-    if (root.tag != "manifest" or root.get("type") != "device"
-            or not re.fullmatch(r"[0-9]+\.[0-9]+", root.get("version", ""))
-            or set(root.attrib) != {"version", "type"} or len(root) != 1):
-        raise ValueError("Unexpected mapper manifest root: " + str(path))
-    hal = root[0]
-    if hal.tag != "hal" or hal.attrib != {"format": "native"}:
-        raise ValueError("Unexpected mapper HAL format: " + str(path))
-    items = []
-    for child in hal:
-        if child.attrib or len(child):
-            raise ValueError("Unexpected nested mapper declaration")
-        item = (child.tag, (child.text or "").strip())
-        if item == ("version", "5.0"):
-            continue
-        items.append(item)
-    if sorted(items) != [("fqname", "@5.0/qti"), ("name", "mapper")]:
-        raise ValueError("Unexpected mapper HAL name or fqname: " + str(path))
-    if len(hal.findall("version")) > 1:
-        raise ValueError("Duplicate mapper version declaration")
-    return ("device", "native", "mapper", "@5.0/qti")
 
 try:
     if (mapper_result["installed_sha256"] is not None

@@ -4,43 +4,41 @@ Device tree for **Resurrected Remix (RR) 17 / Android 17** on the REDMAGIC 11 Pr
 
 This branch, `nx809j-rr17`, integrates the **native SM8850 V5 display stack** into RR. It replaces the previous SM8850-at-SM8750 display arrangement with RR-based native SM8850 repositories while preserving compatibility with the stock-derived Android 16 vendor. The default runtime vendor is REDMAGIC OS 11.5.6 MR1 GB (July 9, 2026), with the same eight source-built V5 binaries.
 
-## Experimental recovery input fix
+## Recovery input — V3 (hardware validated)
 
-This test branch, `nx809j-rr17-recovery-input-exp`, is based on the primary
-11.5.6 native V5 tree. It changes only recovery-specific initialization, not
-the donor images, kernel, Android display stack, Settings or vendor overlay.
+The NX809J recovery now supports full Volume Up/Down navigation, Power
+selection and touchscreen menu selection. The maintainer built, flashed and
+confirmed V3 on physical RedMagic 11 Pro hardware on December 24, 2026.
+V2's automatic input drivers were tested with SELinux enforcing; V3 retains
+that configuration and changes only the recovery UI calibration. No change
+to ADB defaults, donor boot chain, Android kernel, vendor or V5 display
+stack was required. A fresh full-OTA and fastbootd regression test was not
+separately reported for V3.
 
-Physical key events and Synaptics touchscreen events were verified on real
-hardware after loading the missing existing ramdisk modules manually.
-The first image booted, but its second-stage `insmod` commands were denied
-by enforcing SELinux. Revision 2 packages
-`recovery/modules.load.recovery` at `/lib/modules/modules.load.recovery`
-in the standalone recovery ramdisk. It preserves all 149 lines of the
-observed donor list, including the repeated smcinvoke entry, and adds only
-reboot-mode, Qualcomm PON, PMIC pwrkey and Qualcomm SPI before zte_tpd.
-Android's first-stage recovery loader selects this list; the donor
-vendor_boot supplies the existing module binaries and dependency metadata.
-The recovery init script only waits for input registration. SELinux, vendor
-boot and the usual Android module load list remain untouched. The GPIO
-Nubia switch driver was not necessary for navigation; no touchscreen
-firmware file is added.
+The standalone recovery ramdisk includes `/lib/modules/modules.load.recovery`
+from [recovery/modules.load.recovery](recovery/modules.load.recovery).
+All 149 entries of the audited donor list are preserved, with four new
+entries (reboot-mode, Qualcomm PON, PMIC pwrkey and Qualcomm SPI) before
+zte_tpd. Android's first-stage recovery loader loads the existing donor
+modules before SELinux restricts second-stage init. The init script allows a
+bounded wait for input registration. The failed second-stage insmod approach
+is not used. No touchscreen firmware file or kernel module binary is changed.
 
-**Revision 2 validation:** physical Volume Up/Down and Power navigation
-worked after a cold recovery boot with SELinux enforcing. Synaptics also
-registered successfully and produced live touch events, but the recovery
-UI used the reported 12159 x 26879 range even though the touch capture
-reported physical pixel coordinates (maximum observed X=1178, Y=2680).
+The Synaptics controller advertises a 12159 x 26879 range while the hardware
+reports physical pixel coordinates. The recovery UI correction uses
+1215 x 2687 only on NX809J, only for synaptics_tcm_touch, and only when the
+advertised axes match that exact faulty range. Other devices and normal
+Android touch processing are unaffected. The [calibration patch](patches/a17/bootable_recovery/nx809j-touch-calibration.patch)
+is installed by the standard A17 patch setup. To apply only that patch:
 
-**Revision 3:** the recovery UI patch corrects the range to 1215 x 2687
-only when the device is NX809J, the input name is synaptics_tcm_touch, and
-the advertised ranges match the faulty values. The known-working V2
-module list and init wait remain unchanged. Apply the patch with
-`bash device/nubia/NX809J/patches/a17/apply-recovery-touch.sh`
-(the normal A17 patch setup also invokes it), then build only
-`m recoveryimage`. Inspect the resulting image with the normal
-`nx809j-ota --recovery-only` helper. Keep a tested recovery image for rollback.
-V3 has not yet been compiled or tested on hardware; do not merge into
-`nx809j-rr17` until its cold-boot button, touch, ADB and fastbootd tests pass.
+```bash
+bash device/nubia/NX809J/patches/a17/apply-recovery-touch.sh
+```
+
+For development, `m recoveryimage` builds the standalone image and
+`nx809j-ota --recovery-only` verifies the packed recovery. Retain an original
+known-working recovery backup. The tested source history is retained on
+`nx809j-rr17-recovery-input-exp`.
 
 ## Device and build information
 

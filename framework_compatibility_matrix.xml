@@ -573,9 +573,20 @@
             <instance>default</instance>
         </interface>
     </hal>
+    <!-- Stock 11.5.6 MR1 GB: acoustic service and newer camera/modem AIDL.
+         Keep the original camera/modem versions for the build-time old donor.
+         This declares exact interfaces/instances; runtime still needs testing. -->
+    <hal format="aidl" optional="true">
+        <name>vendor.zte.acousticservice</name>
+        <version>1</version>
+        <interface>
+            <name>IAcousticModel</name>
+            <instance>default</instance>
+        </interface>
+    </hal>
     <hal format="aidl" optional="true">
         <name>vendor.zte.hardware.camera.transfer</name>
-        <version>1</version>
+        <version>1-3</version>
         <interface>
             <name>ITransfer</name>
             <instance>vendor_zte/0</instance>
@@ -591,7 +602,7 @@
     </hal>
     <hal format="aidl" optional="true">
         <name>vendor.zte.nook.modem</name>
-        <version>1</version>
+        <version>1-2</version>
         <interface>
             <name>IModem</name>
             <instance>instance0</instance>

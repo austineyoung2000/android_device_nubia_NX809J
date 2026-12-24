@@ -1,0 +1,83 @@
+diff --git a/Android.bp b/Android.bp
+index 4c4b3f7..5f8984c 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -409,9 +409,27 @@ cc_defaults {
+     ],
+ }
+ 
++soong_config_module_type {
++    name: "nx809j_ota_cc_defaults",
++    module_type: "cc_defaults",
++    config_namespace: "nx809j_ota",
++    bool_variables: ["require_snapshots"],
++    properties: ["cflags"],
++}
++
++nx809j_ota_cc_defaults {
++    name: "nx809j_ota_defaults",
++    soong_config_variables: {
++        require_snapshots: {
++            cflags: ["-DNX809J_REQUIRE_SNAPSHOTS"],
++        },
++    },
++}
++
+ cc_defaults {
+     name: "libupdate_engine_boot_control_defaults",
+     defaults: [
++        "nx809j_ota_defaults",
+         "ue_defaults",
+     ],
+     recovery_available: true,
+diff --git a/aosp/dynamic_partition_control_android.cc b/aosp/dynamic_partition_control_android.cc
+index 9453668..0d65eb4 100644
+--- a/aosp/dynamic_partition_control_android.cc
++++ b/aosp/dynamic_partition_control_android.cc
+@@ -225,6 +225,12 @@ bool DynamicPartitionControlAndroid::MapPartitionInternal(
+     params.timeout_ms = kMapSnapshotTimeout;
+     success = GetSnapshotManager()->MapUpdateSnapshot(params, path);
+   } else {
++#ifdef NX809J_REQUIRE_SNAPSHOTS
++    if (IsRecovery() && force_writable && slot != source_slot_) {
++      LOG(ERROR) << "NX809J: refusing direct writable target mapping";
++      return false;
++    }
++#endif
+     params.timeout_ms = kMapTimeout;
+     success = CreateLogicalPartition(params, path);
+   }
+@@ -515,6 +521,20 @@ bool DynamicPartitionControlAndroid::PreparePartitionsForUpdate(
+     }
+   }
+ 
++#ifdef NX809J_REQUIRE_SNAPSHOTS
++  // Reject incompatible payloads before touching the target footer. The
++  // recovery cannot allocate file-backed COW storage on encrypted userdata.
++  if (IsRecovery() &&
++      (!GetDynamicPartitionsFeatureFlag().IsEnabled() ||
++       !GetVirtualAbFeatureFlag().IsEnabled() ||
++       manifest.dynamic_partition_metadata().groups().empty() ||
++       !manifest.dynamic_partition_metadata().snapshot_enabled() ||
++       manifest.partial_update() || !EnsureMetadataMounted())) {
++    LOG(ERROR) << "NX809J: sideload requires snapshots and mounted metadata";
++    return false;
++  }
++#endif
++
+   // If metadata is erased but not formatted, it is possible to not mount
+   // it in recovery. It is acceptable to skip mounting and choose fallback path
+   // (PrepareDynamicPartitionsForUpdate) when sideloading full OTAs.
+@@ -573,6 +593,12 @@ bool DynamicPartitionControlAndroid::PreparePartitionsForUpdate(
+         return false;
+       }
+ 
++#ifdef NX809J_REQUIRE_SNAPSHOTS
++      if (IsRecovery()) {
++        LOG(ERROR) << "NX809J: refusing direct update after snapshot failure";
++        return false;
++      }
++#endif
+       delete_source = true;
+       LOG(INFO) << "PrepareSnapshotPartitionsForUpdate failed in recovery. "
+                 << "Attempt to overwrite existing partitions if possible";

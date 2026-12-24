@@ -28,6 +28,7 @@ endif
 PRODUCT_COPY_FILES += \
     device/nubia/NX809J/nx809j-boot-control.rc:$(TARGET_COPY_OUT_RECOVERY)/root/system/etc/init/nx809j-boot-control.rc
 
+$(call soong_config_set_bool,nx809j_ota,require_snapshots,true)
 $(call inherit-product, device/nubia/NX809J/device.mk)
 $(call inherit-product, vendor/rr/config/common_full_phone.mk)
 

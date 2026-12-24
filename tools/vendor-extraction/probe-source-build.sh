@@ -68,8 +68,10 @@ done
 LEGACY="$SRC/device/nubia/NX809J/tflite_gpu"
 EMPTY=""
 if [[ -d "$LEGACY" ]]; then
-    [[ $(git hash-object "$LEGACY/Android.bp") == edf271a3c1bc31b8cf7a44a4f892802ac4124a5 ]] ||
-        { echo "Legacy GPU JNI module changed; review before overlaying" >&2; exit 1; }
+    expected=$(git -C "$SRC/device/nubia/NX809J" rev-parse "$DBASE:tflite_gpu/Android.bp")
+    observed=$(git hash-object --no-filters "$LEGACY/Android.bp")
+    [[ "$observed" == "$expected" ]] ||
+        { echo "Legacy GPU JNI module changed: expected $expected; found $observed" >&2; exit 1; }
     echo "Legacy device and extracted vendor GPU JNI hashes:"
     sha256sum "$LEGACY/libtensorflowlite_gpu_jni.so" "$CANDIDATE/proprietary/vendor/lib64/libtensorflowlite_gpu_jni.so"
     EMPTY=$(mktemp -d "$WORK/tflite-probe-empty.XXXXXXXX")

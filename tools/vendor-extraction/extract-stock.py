@@ -264,7 +264,16 @@ def generate_runtime(stage, dump, retention):
                     "Unreviewed VINTF config must not use PRODUCT_COPY_FILES: " + name)
             mk_add.append("PRODUCT_COPY_FILES += vendor/nubia/NX809J/stock-runtime/" +
                           name + ":$(TARGET_COPY_OUT_VENDOR)/" + name)
+    source_rfs = {}
     for name, target in sorted(retention["symlinks"].items()):
+        if name.startswith("rfs/"):
+            # These exact destinations are implemented by RR/LineageOS
+            # hardware/qcom-caf/common. Verify the real source modules and
+            # installed targets in the probe, rather than installing twice.
+            module = name.replace("/", "_") + "_symlink"
+            source_rfs[name] = {"module": module, "target": target}
+            mk_add.append("PRODUCT_PACKAGES += " + module)
+            continue
         module = "nx809j_stock_link_" + hashlib.sha256(name.encode()).hexdigest()[:24]
         require(module not in bp_text and module not in mk_text, "Duplicate symlink module")
         bp_add.append("\ninstall_symlink {\n"
@@ -276,6 +285,7 @@ def generate_runtime(stage, dump, retention):
         mk_add.append("PRODUCT_PACKAGES += " + module)
     bp.write_text(bp_text + "".join(bp_add))
     mk.write_text(mk_text + "\n".join(mk_add) + "\n")
+    return source_rfs
 
 
 def main():
@@ -532,7 +542,10 @@ def main():
         f.write("\n# RR owns vendor variant of the CNE JNI library; keep stock companion.\n")
         for provider in SOURCE_RUNTIME_LIBRARIES.values():
             f.write("PRODUCT_PACKAGES += " + provider["module"] + ".vendor\n")
-    generate_runtime(staged_vendor, dump, retention)
+    report["source_rfs_symlink_providers"] = generate_runtime(staged_vendor, dump, retention)
+    require(len(report["source_rfs_symlink_providers"]) == 84,
+            "Unexpected RFS source provider inventory")
+    print("Selected existing RR RFS link modules:", len(report["source_rfs_symlink_providers"]), flush=True)
     for name in retention["extract_utils_libraries"]:
         rel = Path("vendor") / name
         require(sha(staged_vendor / "proprietary" / rel) == present[str(rel)]["sha256"],

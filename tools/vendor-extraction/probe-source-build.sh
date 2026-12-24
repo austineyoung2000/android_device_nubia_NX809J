@@ -90,6 +90,31 @@ assert not re.search(r'(?m)^    name: "(libvndfwk_detect_jni.qti|libvndfwk_detec
 assert hashlib.sha256((stock / "lib64/libvndfwk_detect_jni.qti.so").read_bytes()).hexdigest() == entry["sha256"]
 assert "PRODUCT_PACKAGES += libvndfwk_detect_jni.qti.vendor\n" in (root / "NX809J-vendor.mk").read_text()
 print("Verified single RR CNE JNI vendor provider and separate stock companion.")
+# Verify actual source RFS module names, vendor partition and stock-equivalent
+# literal/default targets. Soong config-selected alternate targets are caught
+# by the exact installed symlink audit below; never silently rewrite them.
+source_rfs = report.get("source_rfs_symlink_providers", {})
+expected_rfs = {name: {"module": name.replace("/", "_") + "_symlink", "target": target}
+                for name, target in retention["symlinks"].items() if name.startswith("rfs/")}
+assert source_rfs == expected_rfs and len(source_rfs) == 84
+common = Path("hardware/qcom-caf/common/Android.bp").read_text()
+blocks = re.findall(r"(?m)^install_symlink\s*\{\n[\s\S]*?^\}", common)
+generated_bp = (root / "Android.bp").read_text()
+generated_mk = (root / "NX809J-vendor.mk").read_text()
+for name, info in source_rfs.items():
+    matches = [block for block in blocks if re.search(
+        r'(?m)^\s*installed_location:\s*"' + re.escape(name) + r'",\s*$', block)]
+    assert len(matches) == 1, "RFS module destination missing or repeated: " + name
+    block = matches[0]
+    assert re.search(r'(?m)^\s*name:\s*"' + re.escape(info["module"]) + r'",\s*$', block)
+    assert re.search(r"(?m)^\s*vendor:\s*true,\s*$", block)
+    direct = re.search(r'(?m)^\s*symlink_target:\s*"([^"]+)",\s*$', block)
+    default = re.search(r'(?m)^\s*default:\s*"([^"]+)",\s*$', block)
+    assert bool(direct) != bool(default), "Unexpected RFS target expression: " + name
+    assert (direct or default).group(1) == info["target"], "RR RFS default differs from stock: " + name
+    assert not re.search(r'(?m)^\s*installed_location:\s*"' + re.escape(name) + r'",\s*$', generated_bp)
+    assert "PRODUCT_PACKAGES += " + info["module"] + "\n" in generated_mk
+print("Verified 84 existing RR common RFS providers and stock-equivalent default targets.")
 print("Verified retained stock config, symlink and CNE library inputs.")
 PY
 
@@ -542,6 +567,7 @@ summary = {
     "source_cne_jni_provider": cne_source,
     "runtime_retention_configs": len(retention["configs"]),
     "runtime_retention_symlinks": len(retention["symlinks"]),
+    "runtime_retention_source_rfs_symlinks": len(inventory["source_rfs_symlink_providers"]),
     "runtime_retention_libraries": len(retention["extract_utils_libraries"]),
     "runtime_retention_failures": retention_failures,
     "mapper_vintf_fragment": mapper_result,

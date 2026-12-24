@@ -7,6 +7,7 @@
   manifest/nx809j.xml and manifest/nx809j-rr17.xml are identical aliases.
   Base: ResurrectedRemixOS/manifest, branch rr-17.0.
   This device overlay does not replace RR frameworks or SM8750 projects.
+  The RR-based NX809J Settings branch supplies the device-only refresh-rate picker.
   Core, HAL, interface and vendor are pinned to the validated V5 contract.
   The hybrid UPDATE preserves the stock-derived Android 16 donor except
   for the eight audited source-built display files.
@@ -30,4 +31,10 @@
   <extend-project name="LineageOS/android_vendor_qcom_opensource_display-intf"
                   path="hardware/qcom-caf/sm8850/display/intf"
                   revision="70a4f1221f36758cb22595470571fcee5b976561" />
+  <!-- Apply only to Settings in this NX809J overlay, including an earlier personal RR override. -->
+  <remove-project name="packages_apps_Settings" path="packages/apps/Settings" optional="true" />
+  <remove-project name="austineyoung2000/packages_apps_Settings" path="packages/apps/Settings" optional="true" />
+  <project name="austineyoung2000/packages_apps_Settings" path="packages/apps/Settings"
+           remote="github" revision="3dae00b95be3a2ef7d2ffac9e60ccc6fe926db8f"
+           upstream="refs/heads/rr-17.0-nx809j-display" groups="pdk-fs,pdk-cw-tvc,sysui-studio" />
 </manifest>

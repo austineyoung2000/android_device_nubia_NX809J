@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NX809J only: RR native SM8850 refresh-rate selection. -->
+<permissions>
+    <feature name="com.resurrectedremix.feature.nx809j_refresh_rate" />
+</permissions>

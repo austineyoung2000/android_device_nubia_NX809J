@@ -30,6 +30,7 @@ expected.update({
     "vendor/nubia/NX809J": ("austineyoung2000/android_vendor_nubia_NX809J", "d5f6a68b434f3bf5bb44ce472045091c3197d724"),
     "hardware/qcom-caf/sm8850/display/intf": ("LineageOS/android_vendor_qcom_opensource_display-intf", "70a4f1221f36758cb22595470571fcee5b976561"),
     "device/nubia/NX809J-kernel": ("IronShing/android_kernel_nubia_NX809J", "lineage-23"),
+    "packages/apps/Settings": ("austineyoung2000/packages_apps_Settings", "3dae00b95be3a2ef7d2ffac9e60ccc6fe926db8f"),
 })
 errors = []
 for path, (name, rev) in expected.items():
@@ -42,7 +43,7 @@ if errors:
     raise SystemExit("\n".join(errors))
 print("Effective manifest: native display paths, pinned V5 native SM8850 sources and NX809J vendor contract.")
 PY
-for path in hardware/qcom-caf/{sm8750,sm8850}/display/{core,hal,intf} device/nubia/NX809J vendor/nubia/NX809J; do
+for path in hardware/qcom-caf/{sm8750,sm8850}/display/{core,hal,intf} device/nubia/NX809J vendor/nubia/NX809J packages/apps/Settings; do
     [[ "$(git -C "$path" rev-parse --show-toplevel)" == "$(cd "$path" && pwd -P)" ]] || {
         echo "Not a separate synced project: $path" >&2; exit 1;
     }
@@ -59,7 +60,8 @@ done
 [[ "$(git -C hardware/qcom-caf/sm8850/display/hal rev-parse HEAD:composer/AidlComposerClient.cpp)" == "82f34afb380d2e4b66f44c076a20791f009b9bdc" ]]
 [[ "$(git -C hardware/qcom-caf/sm8850/display/intf rev-parse HEAD)" == "70a4f1221f36758cb22595470571fcee5b976561" ]]
 [[ "$(git -C vendor/nubia/NX809J rev-parse HEAD)" == "d5f6a68b434f3bf5bb44ce472045091c3197d724" ]]
-for p in hardware/qcom-caf/sm8850/display/{core,hal,intf}; do
+[[ "$(git -C packages/apps/Settings rev-parse HEAD)" == "3dae00b95be3a2ef7d2ffac9e60ccc6fe926db8f" ]]
+for p in hardware/qcom-caf/sm8850/display/{core,hal,intf} packages/apps/Settings; do
     [[ -z "$(git -C "$p" status --porcelain --untracked-files=no)" ]] || {
         echo "STOP: unexpected tracked changes in $p" >&2; exit 1;
     }
@@ -71,5 +73,8 @@ grep -Eq '"hardware/qcom-caf/sm8850"' vendor/nubia/NX809J/Android.bp
 grep -Eq '^TARGET_USES_PREBUILT_VENDOR_SEPOLICY[[:space:]]*:=[[:space:]]*true' device/nubia/NX809J/BoardConfig.mk
 grep -Eq '^UM_6_12_FAMILY[[:space:]]*:?=[[:space:]].*\bcanoe\b' hardware/qcom-caf/common/qcom_defs.mk
 test -f vendor/nubia/NX809J/native-display-v5.json
+grep -Fq 'com.resurrectedremix.feature.nx809j_refresh_rate' device/nubia/NX809J/permissions/com.resurrectedremix.feature.nx809j_refresh_rate.xml
+grep -Fq 'com.resurrectedremix.feature.nx809j_refresh_rate.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/' device/nubia/NX809J/lineage_NX809J.mk
+grep -Fq 'name="config_show_peak_refresh_rate_switch">false' device/nubia/NX809J/overlay/packages/apps/Settings/res/values/config.xml
 grep -Fq 'inherit-product, vendor/nubia/NX809J/native-display-v5.mk' device/nubia/NX809J/vendor_hals.mk
 echo "Native SM8850 V5 source preflight passed. OTA builder must verify all eight source binaries, donor metadata and final payload."

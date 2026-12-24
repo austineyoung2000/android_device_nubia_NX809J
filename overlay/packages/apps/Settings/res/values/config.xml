@@ -9,4 +9,9 @@
          RAT set, bands and channels make no difference. 240 s keeps a comfortable margin and is
          still longer than any real scan. -->
     <integer name="config_network_scan_helper_max_search_time_sec">240</integer>
+    <!-- The RR NX809J feature-gated picker provides Auto and fixed physical modes.
+         Do not expose separate generic min/peak or Smooth Display rows on this device. -->
+    <bool name="config_show_peak_refresh_rate_switch">false</bool>
+    <bool name="config_show_min_refresh_rate_switch">false</bool>
+    <bool name="config_show_smooth_display">false</bool>
 </resources>

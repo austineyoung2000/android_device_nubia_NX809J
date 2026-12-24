@@ -18,7 +18,9 @@ Run on a backed-up RedMagic 11 Pro with a known-good RR installation and the sup
 - [ ] Boot animation and lockscreen/launcher visible; sys.boot_completed=1; warm reboot works.
 - [ ] Composer, allocator and SurfaceFlinger stable; no recurring crashes, linker errors or DRM failures.
 - [ ] Touch, gestures, rotations and screen on/off work; no black screen or flicker.
-- [ ] 60/90/120/144 Hz modes switch and reported/actual refresh rates behave as expected.
+- [ ] Settings → Display exposes Auto and 60/90/120/144 Hz once, without duplicate generic controls.
+- [ ] Each fixed rate writes the matching minimum/peak settings, reports the expected active display mode under normal conditions, and persists across reboot.
+- [ ] Auto restores minimum 0 and peak physical maximum; Android can switch modes under content, app and power policy. Confirm actual switching rather than assuming it from the label.
 - [ ] Manual/auto brightness, low brightness and bright conditions/HBM work; no abrupt transitions.
 - [ ] HDR/SDR media, color modes, video and GPU-heavy apps/games render correctly.
 - [ ] AOD, sleep/wake, double-tap-to-wake and fingerprint illumination/unlock.

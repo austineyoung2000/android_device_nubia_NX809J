@@ -30,6 +30,7 @@ The previous display arrangement placed older SM8850 trees under SM8750 paths. T
 | Prebuilt kernel and UAPI | [IronShing NX809J kernel](https://github.com/IronShing/android_kernel_nubia_NX809J/tree/lineage-23) | `lineage-23` |
 | Display core | [RR-based SM8850 core](https://github.com/austineyoung2000/hardware_qcom-caf_sm8850_display_core/tree/rr-17.0-nx809j-zte-exp) | `cd41ca0ccf7e562901193bcd2adaadfa43fb8e50` |
 | Display HAL | [RR-based SM8850 HAL](https://github.com/austineyoung2000/hardware_qcom-caf_sm8850_display_hal/tree/rr-17.0-nx809j-zte-exp) | `5d4394810ea68c75cbe29b29f8f79b80f036e87a` |
+| Settings (NX809J refresh picker) | [RR-based Settings](https://github.com/austineyoung2000/packages_apps_Settings/tree/rr-17.0-nx809j-display) | `3dae00b95be3a2ef7d2ffac9e60ccc6fe926db8f` |
 | Display interface | [LineageOS display-intf](https://github.com/LineageOS/android_vendor_qcom_opensource_display-intf) | `70a4f1221f36758cb22595470571fcee5b976561` |
 
 The display repositories are checked out at `hardware/qcom-caf/sm8850/display/{core,hal,intf}`. The NX809J-only Soong gate selects the compatibility path.
@@ -43,6 +44,10 @@ Eight source-built files are integrated into the hybrid vendor during UPDATE pac
 The remaining donor vendor files—including the allocator, mapper, SnapAlloc, ZTE interfaces, demura components and proprietary SDM extension—are retained. ODM, DLKM and the donor boot chain are preserved by the hybrid packaging process. This is **not** a full source-built vendor or kernel conversion.
 
 **Validation:** V5 was built and the display worked on physical NX809J hardware, including normal UI navigation. The integrated full RR rebuild and its automatically packaged UPDATE still require end-to-end testing. See the [V5 integration notes](patches/rr-sm8850-experimental/README.md) and [validation checklist](SOAK_CHECKLIST.md). No blanket feature or stability guarantee is implied.
+
+## Refresh rate settings
+
+After building the integrated RR Settings and device feature declaration, Settings → Display → Refresh rate offers Auto (up to the highest available rate) and the panel's actual 60, 90, 120 and 144 Hz physical modes. Auto clears the minimum render-rate constraint; fixed selections request equal minimum and peak rates using the actual advertised floats. Android's safety and power policy still applies. This does not change V5's validated HAL or vendor overlay. The selector is gated to NX809J and requires device testing after the new RR build.
 
 ## Build from source
 
@@ -62,7 +67,7 @@ curl -fL \
 repo sync -c -j8 --fail-fast
 ```
 
-[`manifest/nx809j-rr17.xml`](manifest/nx809j-rr17.xml) is the RR local manifest. [`manifest/nx809j.xml`](manifest/nx809j.xml) is an identical compatibility alias. **Install only one**. These manifests manage the device, kernel, vendor and native display projects; RR's normal platform repositories and any separately maintained RR test-branch changes remain independent.
+[`manifest/nx809j-rr17.xml`](manifest/nx809j-rr17.xml) is the RR local manifest. [`manifest/nx809j.xml`](manifest/nx809j.xml) is an identical compatibility alias. **Install only one**. These manifests manage the device, kernel, vendor, native display projects and the RR-based NX809J Settings branch. The Settings branch starts from the maintainer's RR test branch and adds a device-only feature-gated refresh-rate selector. RR frameworks and other separately maintained RR test-branch changes remain independent.
 
 ### Update an existing RR display checkout
 
@@ -78,7 +83,8 @@ python3 device/nubia/NX809J/patches/rr-sm8850-experimental/install-v5-manifest.p
 repo sync -c -j4 --fail-fast \
   device/nubia/NX809J device/nubia/NX809J-kernel vendor/nubia/NX809J \
   hardware/qcom-caf/sm8750/display/{core,hal,intf} \
-  hardware/qcom-caf/sm8850/display/{core,hal,intf}
+  hardware/qcom-caf/sm8850/display/{core,hal,intf} \
+  packages/apps/Settings
 ```
 
 If the local manifest has a different filename, pass that file to the helper instead. Older SM8750 alias overrides require explicit review; do not force-sync over uncommitted work. Do not load multiple NX809J overlays.

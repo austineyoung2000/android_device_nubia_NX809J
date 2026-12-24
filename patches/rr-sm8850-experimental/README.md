@@ -23,3 +23,7 @@ The exact V5 binary hashes intentionally stop the build-to-OTA pipeline if an up
 Runtime retains the donor allocator, mapper, SnapAlloc, demura, proprietary SDM extension, ZTE interfaces and the rest of the stock-derived A16 vendor. Donor ODM, DLKM, static boot chain, and vbmeta bytes remain unchanged; this does not restore AVB integrity for the modified vendor. CLEAN and EDL V5 packages are not part of this validated UPDATE path.
 
 The initial patch-series publication script is historical. Do not rerun it: the V5 revisions are already pinned and published in the RR-based forks.
+
+## RR display refresh rate control
+
+The local manifest also pins the RR-based NX809J Settings branch. The device feature `com.resurrectedremix.feature.nx809j_refresh_rate` enables one manual/Auto selector in Settings → Display. Existing generic min/peak and Smooth Display rows remain hidden for NX809J. The picker operates on the existing platform display votes, not on new HAL binaries. Sync Settings with the device tree; verify the new UI and active display modes on hardware.

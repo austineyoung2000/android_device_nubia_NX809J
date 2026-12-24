@@ -12,14 +12,22 @@ the donor images, kernel, Android display stack, Settings or vendor overlay.
 
 Physical key events and Synaptics touchscreen events were verified on real
 hardware after loading the missing existing ramdisk modules manually.
-`init.recovery.qcom.rc` now loads the SPI controller, Qualcomm PON and PMIC key
-drivers in early-init and allows bounded time for touch registration before
-the recovery UI starts. The GPIO Nubia switch driver was not required for
-the three navigation keys. The Synaptics firmware reflash warning observed
-during testing did not prevent input; no firmware file is added.
+The first image booted, but its second-stage `insmod` commands were denied
+by enforcing SELinux. Revision 2 packages
+`recovery/modules.load.recovery` at `/lib/modules/modules.load.recovery`
+in the standalone recovery ramdisk. It preserves all 149 lines of the
+observed donor list, including the repeated smcinvoke entry, and adds only
+reboot-mode, Qualcomm PON, PMIC pwrkey and Qualcomm SPI before zte_tpd.
+Android's first-stage recovery loader selects this list; the donor
+vendor_boot supplies the existing module binaries and dependency metadata.
+The recovery init script only waits for input registration. SELinux, vendor
+boot and the usual Android module load list remain untouched. The GPIO
+Nubia switch driver was not necessary for navigation; no touchscreen
+firmware file is added.
 
-**Status:** live input driver test passed; automatic initialization and UI
-navigation in a newly built recovery still require testing. Build only
+**Status:** live input driver test passed; the first automatic-loading
+attempt failed under enforcing SELinux. Revision 2 requires cold-boot
+input and UI validation. Build only
 `m recoveryimage`; inspect the resulting image with the normal
 `nx809j-ota --recovery-only` helper. Keep a tested recovery image for rollback.
 Do not merge into `nx809j-rr17` until the new recovery passes its cold-boot

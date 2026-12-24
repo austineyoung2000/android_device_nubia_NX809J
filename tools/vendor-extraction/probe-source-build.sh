@@ -32,6 +32,12 @@ source = Path("hardware/interfaces/usb/aidl/Android.bp").read_text()
 assert re.search(r'vendor_available:\s*true', source)
 assert re.search(r'version:\s*"3"', source) and re.search(r'frozen:\s*true', source)
 print("Verified RR source USB AIDL V3 is frozen and vendor-available.")
+gpu = "vendor/lib64/libtensorflowlite_gpu_jni.so"
+assert gpu in report["generated_blob_sha256"]
+with (root / "proprietary" / gpu).open("rb") as f:
+    assert hashlib.file_digest(f, "sha256").hexdigest() == report["generated_blob_sha256"][gpu]
+assert re.search(r'(?m)^    name: "libtensorflowlite_gpu_jni",', (root / "Android.bp").read_text())
+print("Verified the generated vendor owns the extracted Nubia GPU JNI library.")
 for f, expected in report["generated_makefiles"].items():
     assert hashlib.sha256((root / f).read_bytes()).hexdigest() == expected, f
 print("Verified generated makefiles and recorded build selections.")
@@ -56,16 +62,39 @@ do
     git -C "$path" diff --exit-code HEAD --
 done
 
+# The production device namespace still contains the legacy stock GPU JNI
+# prebuilt. The experimental branch removes it; mimic that change inside
+# the probe namespace without touching the real production device tree.
+LEGACY="$SRC/device/nubia/NX809J/tflite_gpu"
+EMPTY=""
+if [[ -d "$LEGACY" ]]; then
+    [[ $(git hash-object "$LEGACY/Android.bp") == edf271a3c1bc31b8cf7a44a4f892802ac4124a5 ]] ||
+        { echo "Legacy GPU JNI module changed; review before overlaying" >&2; exit 1; }
+    echo "Legacy device and extracted vendor GPU JNI hashes:"
+    sha256sum "$LEGACY/libtensorflowlite_gpu_jni.so" "$CANDIDATE/proprietary/vendor/lib64/libtensorflowlite_gpu_jni.so"
+    EMPTY=$(mktemp -d "$WORK/tflite-probe-empty.XXXXXXXX")
+    trap 'rmdir -- "$EMPTY"' EXIT
+fi
+
 command -v sudo >/dev/null
 command -v unshare >/dev/null
 echo "Probing graph with isolated output: $OUT"
-echo "The existing vendor directory is only overlaid within a private mount namespace."
-sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" <<'ROOT'
+echo "The existing vendor directory and legacy GPU JNI provider are only overlaid within a private mount namespace."
+sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" <<'ROOT'
 set -euo pipefail
-src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7
+src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9
 mount --bind "$candidate" "$mountpoint"
 mount -o remount,bind,ro "$mountpoint"
-trap 'umount "$mountpoint" || true' EXIT
+cleanup() {
+    if [[ -n "$empty" ]]; then umount "$legacy" || true; fi
+    umount "$mountpoint" || true
+}
+trap cleanup EXIT
+if [[ -n "$empty" ]]; then
+    mount --bind "$empty" "$legacy"
+    mount -o remount,bind,ro "$legacy"
+    echo "Legacy device GPU JNI provider hidden inside probe only."
+fi
 echo "Candidate mount:"
 findmnt -n --target "$mountpoint"
 runuser -u "$owner" -- env HOME="$home" USER="$owner" LOGNAME="$owner" PATH="$user_path" OUT_DIR="$out" \

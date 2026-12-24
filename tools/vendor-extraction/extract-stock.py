@@ -77,6 +77,77 @@ def direct_copy_rules(device):
     require(refs, "No manual stock copy rules found; review the device makefiles")
     return refs
 
+# These five build selections are present in the boot-tested production tree
+# (vendor commit 2bfeeb3fa255730175ec9f1276148b6cda187cc1). The previous
+# vendor's generated file was edited manually, so extract-utils alone does
+# not preserve them. Keep explicit build ownership without changing blobs.
+SOURCE_PREFERRED = {"libaudioeffecthal.qti", "libdisplayconfig.qti", "libdisplaydebug"}
+DISABLED_FRAGMENTS = {"Manifest_IAGM.xml", "Manifest_IPAL.xml"}
+
+def restore_build_selections(stage):
+    bp = stage / "Android.bp"
+    mk = stage / "NX809J-vendor.mk"
+    wanted = {**{name: "prefer" for name in SOURCE_PREFERRED},
+              **{name: "enabled" for name in DISABLED_FRAGMENTS}}
+    applied = {}
+    def patch(m):
+        block = m[0]
+        names = re.findall(r'(?m)^    name: "([^"]+)",[ \t]*$', block)
+        if len(names) != 1 or names[0] not in wanted:
+            return block
+        name = names[0]
+        require(name not in applied, "Duplicate module needing selection: " + name)
+        prop = wanted[name]
+        pattern = rf"(?m)^    {prop}:.*$"
+        matches = re.findall(pattern, block)
+        require(len(matches) <= 1, "Ambiguous top-level property: " + name)
+        if matches:
+            require(re.fullmatch(r"    " + prop + r": (true|false),[ \t]*(?://.*)?", matches[0]),
+                    "Review nonboolean property: " + name)
+            block = re.sub(pattern, f"    {prop}: false,", block)
+        else:
+            block = re.sub(r"(?m)^}[ \t]*$", f"    {prop}: false,\n" + "}", block)
+        applied[name] = {prop: False}
+        return block
+    content = re.sub(r"(?m)^[A-Za-z_][A-Za-z_0-9]*[ \t]*\{[ \t]*\n[\s\S]*?^}[ \t]*$",
+                     patch, bp.read_text())
+    require(set(applied) == set(wanted), "Generated modules changed: " +
+            ", ".join(sorted(set(wanted) - set(applied))))
+    # Disabled manifests must not be selected by PRODUCT_PACKAGES; source
+    # providers own the installed fragments. Do not drop their stock files.
+    lines = mk.read_text().splitlines(keepends=True)
+    output = []
+    active = False
+    removed = set()
+    for line in lines:
+        stripped = line.strip()
+        if not active:
+            match = re.match(r"^PRODUCT_PACKAGES\s*(?:\+=|:=|=)\s*(.*)$", stripped)
+            if not match:
+                output.append(line)
+                continue
+            require(not set(match[1].rstrip("\\").split()) & DISABLED_FRAGMENTS,
+                    "Review inline fragment package list")
+            active = stripped.endswith("\\")
+            output.append(line)
+            continue
+        more = stripped.endswith("\\")
+        word = stripped.rstrip("\\").strip()
+        if word in DISABLED_FRAGMENTS:
+            removed.add(word)
+            if not more:
+                require(output and output[-1].rstrip().endswith("\\"),
+                        "Unexpected PRODUCT_PACKAGES termination")
+                output[-1] = output[-1].rstrip().removesuffix("\\").rstrip() + "\n"
+        else:
+            require(not set(word.split()) & DISABLED_FRAGMENTS,
+                    "Review nonstandard fragment package list")
+            output.append(line)
+        active = more
+    bp.write_text(content)
+    mk.write_text("".join(output))
+    return {"module_properties": applied, "disabled_fragment_packages_removed": sorted(removed)}
+
 def regular(root, rel):
     p = root / rel
     return p.is_file() and not p.is_symlink() and p.resolve() == p.absolute()
@@ -256,6 +327,7 @@ def main():
         require(digest == direct_present[str(p)]["sha256"],
                 "Manual copy digest differs from raw stock: " + str(p))
         direct_hashes[str(p)] = digest
+    report["preserved_build_selections"] = restore_build_selections(staged_vendor)
     copy_metadata(vendor, staged_vendor)
     mk = staged_vendor / "NX809J-vendor.mk"
     with mk.open("a") as f:
@@ -271,6 +343,7 @@ def main():
         str(p): sha(staged_vendor / "proprietary" / p) for p in sorted(blobs)
     }
     dump_json(out / "inventory.json", report)
+    print("Preserved production build selections:", report["preserved_build_selections"])
     print(f"Preserved {len(direct_hashes)} byte-identical manual stock sources; unresolved direct paths: 0")
     print("Generated candidate:", staged_vendor)
     print("Do NOT replace the production vendor or flash a build yet. Review generated rules and missing runtime paths first.")

@@ -43,6 +43,29 @@ def module_blocks(text):
     require(blocks, "No named Blueprint modules parsed")
     return blocks, anonymous
 
+def top_properties(block):
+    """Compare the top-level generated properties, including nested values."""
+    matches = list(re.finditer(r"(?m)^    ([A-Za-z_][A-Za-z_0-9]*):", block))
+    return {m[1]: re.sub(r"(?m)//.*$", "", block[m.end():matches[i+1].start() if i+1 < len(matches) else block.rfind("\n}")]).strip()
+            for i, m in enumerate(matches)}
+
+def module_changes(oldmods, newmods):
+    fields = Counter()
+    flags = Counter()
+    detail = {}
+    for name in sorted(oldmods.keys() & newmods.keys()):
+        if len(oldmods[name]) != 1 or len(newmods[name]) != 1:
+            continue
+        before, after = top_properties(oldmods[name][0]), top_properties(newmods[name][0])
+        delta = sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
+        if delta:
+            detail[name] = delta
+        fields.update(delta)
+        for flag in ("prefer", "enabled", "check_elf_files"):
+            if flag in delta:
+                flags[f"{flag}: {before.get(flag, 'absent')} -> {after.get(flag, 'absent')}"] += 1
+    return fields, flags, detail
+
 def copy_rules(text, label):
     result = defaultdict(list)
     for raw in text.splitlines():
@@ -125,6 +148,8 @@ def main():
     write_lines(out / "modules-removed.txt", removed)
     write_lines(out / "modules-added.txt", added)
     write_lines(out / "modules-changed.txt", changed)
+    property_changes, flag_changes, detail = module_changes(oldmods, newmods)
+    (out / "module-property-changes.json").write_text(json.dumps(detail, indent=2) + "\n")
     (out / "modules-duplicate.json").write_text(json.dumps(duplicates, indent=2) + "\n")
     oldcopy = copy_rules(old["NX809J-vendor.mk"], "production")
     newcopy = copy_rules(new["NX809J-vendor.mk"], "candidate")
@@ -173,6 +198,11 @@ def main():
         "manual_copy_blobs_verified": len(direct), "named_blueprint_modules_old": len(oldmods),
         "named_blueprint_modules_new": len(newmods), "modules_removed": removed,
         "modules_added_count": len(added), "modules_changed_count": len(changed),
+        "module_property_change_counts": property_changes.most_common(),
+        "module_flag_transitions": dict(flag_changes),
+        "preserved_build_selections": inv.get("preserved_build_selections"),
+        "modem_bindgen_literal_copy": allcopy.get("vendor/lib64/libmodem_device_ids_bindgen.dylib.so", []),
+        "modem_bindgen_module_candidates": sorted(p for p in newmods if "modem_device_ids_bindgen" in p),
         "anonymous_blueprint_blocks_changed": oldanon != newanon,
         "duplicate_blueprint_module_names": duplicates, "literal_copy_conflicts": conflicts,
         "copy_targets_removed_count": len(set(oldcopy) - set(newcopy)),
@@ -183,6 +213,17 @@ def main():
         "stock_unlisted_count": len(leftovers), "unlisted_top_categories": counts.most_common(18),
         "stock_symlink_count": len(stock_links), "candidate_tree_symlink_count": len(candidate_links),
         "unlisted_runtime_review_count": len(critical), "board_prebuilt_policy": policy,
+        "unlisted_display_init_vintf": [p for p in leftovers if p.startswith(
+            ("vendor/etc/display/", "vendor/etc/init/", "vendor/etc/vintf/"))],
+        "stock_symlinks_by_directory": Counter(category(p) for p in stock_links).most_common(20),
+        "stock_display_files_review": {
+            p: {"stock_present": (dump / p).is_file(), "candidate_present": (vendor / "proprietary" / p).is_file()}
+            for p in ("vendor/bin/hw/vendor.qti.hardware.display.allocator-service",
+                      "vendor/bin/hw/vendor.qti.hardware.display.demura-service",
+                      "vendor/lib64/vendor.qti.hardware.display.snapalloc-impl.so",
+                      "vendor/etc/vintf/manifest/mapper.qti.xml",
+                      "vendor/lib64/libmodem_device_ids_bindgen.dylib.so")
+        },
         "status": "static-review-only-not-build-or-runtime-validated",
     }
     (out / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")

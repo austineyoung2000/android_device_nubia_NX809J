@@ -21,6 +21,14 @@ MAKEFILES = ("Android.bp", "Android.mk", "BoardConfigVendor.mk", "NX809J-vendor.
 SOURCE_INTERFACES = {
     Path("vendor/lib64/android.hardware.usb-V3-ndk.so"): "android.hardware.usb-V3-ndk",
 }
+# The production vendor's generated Make rules omitted this XML because
+# the pinned QCOM core-utils tree already owns the installed destination.
+SOURCE_CONFIGS = {
+    Path("vendor/etc/qspa_application_packages.xml"): {
+        "module": "qspa_application_packages.xml",
+        "provider": "vendor/qcom/opensource/core-utils-vendor/qspaframework/qspa_application_packages.xml",
+    },
+}
 
 def require(condition, message):
     if not condition:
@@ -215,8 +223,8 @@ def main():
     direct = direct_copy_rules(device)
     require(not set(direct).intersection(blobs), "Manual copy targets overlap extract-utils targets")
     require(not set(direct).intersection(v5), "Manual copy targets overlap source-built V5")
-    require(not set(SOURCE_INTERFACES).intersection(set(blobs) | set(direct) | v5),
-            "Stock source-owned interface would compete with a build target")
+    require(not (set(SOURCE_INTERFACES) | set(SOURCE_CONFIGS)).intersection(set(blobs) | set(direct) | v5),
+            "Stock source-owned path would compete with a build target")
     out.mkdir(parents=True)
     images = out / "images"
     images.mkdir()
@@ -257,6 +265,11 @@ def main():
             require(regular(dump, src) and entry.get("sha256") == sha(dump / src),
                     "Earlier dump lacks a verified source-owned interface: " + str(src)
                     + " (run a fresh extraction instead)")
+        for src in SOURCE_CONFIGS:
+            entry = previous.get("source_config_replacements", {}).get(str(src), recorded.get(str(src), {}))
+            require(regular(dump, src) and entry.get("sha256") == sha(dump / src),
+                    "Earlier dump lacks a verified source-owned config: " + str(src)
+                    + " (run a fresh extraction instead)")
         recorded_direct = previous.get("direct_copy_present", {})
         for src in direct:
             entry = recorded_direct.get(str(src), {})
@@ -284,7 +297,12 @@ def main():
         for p, module in SOURCE_INTERFACES.items() if regular(dump, p)
     }
     require(len(source_interfaces) == len(SOURCE_INTERFACES), "Missing stock source-owned interface comparison input")
-    selected = set(blobs.values()) | v5 | set(direct) | set(SOURCE_INTERFACES)
+    source_configs = {
+        str(p): {"source": str(p), **provider, "sha256": sha(dump / p)}
+        for p, provider in SOURCE_CONFIGS.items() if regular(dump, p)
+    }
+    require(len(source_configs) == len(SOURCE_CONFIGS), "Missing stock source-owned config comparison input")
+    selected = set(blobs.values()) | v5 | set(direct) | set(SOURCE_INTERFACES) | set(SOURCE_CONFIGS)
     stock_unlisted = []
     for base, dirs, files in os.walk(dump / "vendor", followlinks=False):
         for name in files + [d for d in dirs if (Path(base) / d).is_symlink()]:
@@ -300,6 +318,7 @@ def main():
         "direct_device_makefile_references": direct_review,
         "direct_copy_present": direct_present, "direct_copy_missing": direct_missing,
         "source_interface_replacements": source_interfaces,
+        "source_config_replacements": source_configs,
         "unresolved_direct_device_paths": sorted(direct_review),
         "input_sha256": expected["sha256"], "device": "NX809J",
         "candidate_entries": len(blobs), "present": present, "missing": missing,
@@ -356,6 +375,11 @@ def main():
         require(not path.exists() and not path.is_symlink(), "Unexpected source interface prebuilt " + str(p))
         require(not re.search(r'(?m)^    name: "' + re.escape(module) + r'",', (staged_vendor / "Android.bp").read_text()),
                 "Unexpected source interface module " + module)
+    for p, provider in SOURCE_CONFIGS.items():
+        path = staged_vendor / "proprietary" / p
+        require(not path.exists() and not path.is_symlink(), "Unexpected duplicate source config " + str(p))
+        require(not re.search(r'(?m)^    name: "' + re.escape(provider["module"]) + r'",', (staged_vendor / "Android.bp").read_text()),
+                "Unexpected duplicate source config module " + provider["module"])
     # Existing device PRODUCT_COPY_FILES rules own these destinations.
     # Keep the raw source files outside proprietary-files.txt, so extract-utils
     # does not generate competing install rules or apply ELF fixups to them.
@@ -392,6 +416,7 @@ def main():
     dump_json(out / "inventory.json", report)
     print("Preserved production build selections:", report["preserved_build_selections"])
     print("Source-owned interfaces (stock comparison receipts):", source_interfaces)
+    print("Source-owned configs (stock comparison receipts):", source_configs)
     print(f"Preserved {len(direct_hashes)} byte-identical manual stock sources; unresolved direct paths: 0")
     print("Generated candidate:", staged_vendor)
     print("Do NOT replace the production vendor or flash a build yet. Review generated rules and missing runtime paths first.")

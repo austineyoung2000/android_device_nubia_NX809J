@@ -32,6 +32,17 @@ source = Path("hardware/interfaces/usb/aidl/Android.bp").read_text()
 assert re.search(r'vendor_available:\s*true', source)
 assert re.search(r'version:\s*"3"', source) and re.search(r'frozen:\s*true', source)
 print("Verified RR source USB AIDL V3 is frozen and vendor-available.")
+qspa = "vendor/etc/qspa_application_packages.xml"
+config = report["source_config_replacements"][qspa]
+assert config["module"] == "qspa_application_packages.xml"
+assert not (root / "proprietary" / qspa).exists()
+qpa = Path(config["provider"])
+assert qpa.is_file() and 'name: "qspa_application_packages.xml"' in (qpa.parent / "Android.bp").read_text()
+stock_hash = config["sha256"]
+source_hash = hashlib.sha256(qpa.read_bytes()).hexdigest()
+print("QSPA stock XML SHA-256:", stock_hash)
+print("QSPA RR provider SHA-256:", source_hash)
+print("QSPA config comparison:", "identical" if stock_hash == source_hash else "different; review stock parity before flashing")
 gpu = "vendor/lib64/libtensorflowlite_gpu_jni.so"
 assert gpu in report["generated_blob_sha256"]
 with (root / "proprietary" / gpu).open("rb") as f:

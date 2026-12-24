@@ -142,7 +142,7 @@ vendor/etc/oem_4_prj_NubiaLTM8850_license_5907bb14.pfm
 vendor/etc/pinner_file_list.xml
 vendor/etc/powerhint.xml
 vendor/etc/qguard.json
-vendor/etc/qspa_application_packages.xml
+# qspa_application_packages.xml: installed by QCOM core-utils-vendor; raw stock is retained for comparison.
 vendor/etc/qvirtmgr-vndr.json
 vendor/etc/recovery-resource.dat
 vendor/etc/sap.conf

@@ -22,6 +22,14 @@ RETENTION = Path("tools/vendor-extraction/runtime-retention.json")
 SOURCE_INTERFACES = {
     Path("vendor/lib64/android.hardware.usb-V3-ndk.so"): "android.hardware.usb-V3-ndk",
 }
+# RR fwk-detect owns both system_ext and vendor variants. The stock qti_vendor
+# companion remains a separate byte-identical extracted library.
+SOURCE_RUNTIME_LIBRARIES = {
+    Path("vendor/lib64/libvndfwk_detect_jni.qti.so"): {
+        "module": "libvndfwk_detect_jni.qti",
+        "provider": "hardware/qcom-caf/common/fwk-detect/Android.bp",
+    },
+}
 # The production vendor's generated Make rules omitted this XML because
 # the pinned QCOM core-utils tree already owns the installed destination.
 SOURCE_CONFIGS = {
@@ -206,7 +214,7 @@ def retained_runtime(device, dump, blobs, direct, v5):
                 "Unsafe retention path: " + name)
     special = {Path("vendor") / name for name in list(configs) + list(links)}
     require(not special.intersection(set(blobs) | set(direct) | v5 |
-                                     set(SOURCE_INTERFACES) | set(SOURCE_CONFIGS)),
+                                     set(SOURCE_INTERFACES) | set(SOURCE_CONFIGS) | set(SOURCE_RUNTIME_LIBRARIES)),
             "Runtime retention overlaps an existing declared owner")
     for name in libraries:
         src = Path("vendor") / name
@@ -304,7 +312,7 @@ def main():
     direct = direct_copy_rules(device)
     require(not set(direct).intersection(blobs), "Manual copy targets overlap extract-utils targets")
     require(not set(direct).intersection(v5), "Manual copy targets overlap source-built V5")
-    require(not (set(SOURCE_INTERFACES) | set(SOURCE_CONFIGS)).intersection(set(blobs) | set(direct) | v5),
+    require(not (set(SOURCE_INTERFACES) | set(SOURCE_CONFIGS) | set(SOURCE_RUNTIME_LIBRARIES)).intersection(set(blobs) | set(direct) | v5),
             "Stock source-owned path would compete with a build target")
     out.mkdir(parents=True)
     images = out / "images"
@@ -362,6 +370,10 @@ def main():
             require(regular(dump, src) and entry.get("sha256") == sha(dump / src),
                     "Earlier dump lacks a verified source-owned config: " + str(src)
                     + " (run a fresh extraction instead)")
+        for src in SOURCE_RUNTIME_LIBRARIES:
+            entry = previous.get("source_runtime_replacements", {}).get(str(src), recorded.get(str(src), {}))
+            require(regular(dump, src) and entry.get("sha256") == sha(dump / src),
+                    "Earlier dump lacks a verified source-owned runtime library: " + str(src))
         recorded_direct = previous.get("direct_copy_present", {})
         for src in direct:
             entry = recorded_direct.get(str(src), {})
@@ -394,12 +406,18 @@ def main():
         for p, provider in SOURCE_CONFIGS.items() if regular(dump, p)
     }
     require(len(source_configs) == len(SOURCE_CONFIGS), "Missing stock source-owned config comparison input")
+    source_runtime = {
+        str(p): {"source": str(p), **provider, "install_package": provider["module"] + ".vendor",
+                 "sha256": sha(dump / p)}
+        for p, provider in SOURCE_RUNTIME_LIBRARIES.items() if regular(dump, p)
+    }
+    require(len(source_runtime) == len(SOURCE_RUNTIME_LIBRARIES), "Missing stock source-owned runtime library")
     retention = retained_runtime(device, dump, blobs, direct, v5)
     if reused:
         require(previous.get("runtime_retention") == retention,
                 "Earlier dump has no matching runtime-retention receipts; run fresh extraction")
     selected = (set(blobs.values()) | v5 | set(direct) | set(SOURCE_INTERFACES) | set(SOURCE_CONFIGS)
-                | {Path("vendor") / name for name in list(retention["configs"]) + list(retention["symlinks"])})
+                | set(SOURCE_RUNTIME_LIBRARIES) | {Path("vendor") / name for name in list(retention["configs"]) + list(retention["symlinks"])})
     stock_unlisted = []
     for base, dirs, files in os.walk(dump / "vendor", followlinks=False):
         for name in files + [d for d in dirs if (Path(base) / d).is_symlink()]:
@@ -416,6 +434,7 @@ def main():
         "direct_copy_present": direct_present, "direct_copy_missing": direct_missing,
         "source_interface_replacements": source_interfaces,
         "source_config_replacements": source_configs,
+        "source_runtime_replacements": source_runtime,
         "runtime_retention": retention,
         "unresolved_direct_device_paths": sorted(direct_review),
         "input_sha256": expected["sha256"], "device": "NX809J",
@@ -478,6 +497,12 @@ def main():
         require(not path.exists() and not path.is_symlink(), "Unexpected duplicate source config " + str(p))
         require(not re.search(r'(?m)^    name: "' + re.escape(provider["module"]) + r'",', (staged_vendor / "Android.bp").read_text()),
                 "Unexpected duplicate source config module " + provider["module"])
+    for p, provider in SOURCE_RUNTIME_LIBRARIES.items():
+        path = staged_vendor / "proprietary" / p
+        require(not path.exists() and not path.is_symlink(), "Unexpected duplicate runtime library " + str(p))
+        require(not re.search(r'(?m)^    name: "' + re.escape(provider["module"]) + r'",',
+                              (staged_vendor / "Android.bp").read_text()),
+                "Unexpected duplicate runtime module " + provider["module"])
     # Existing device PRODUCT_COPY_FILES rules own these destinations.
     # Keep the raw source files outside proprietary-files.txt, so extract-utils
     # does not generate competing install rules or apply ELF fixups to them.
@@ -504,26 +529,15 @@ def main():
         f.write("\n# Install the verified RR provider instead of a duplicate proprietary config.\n")
         for provider in SOURCE_CONFIGS.values():
             f.write("PRODUCT_PACKAGES += " + provider["module"] + "\n")
+        f.write("\n# RR owns vendor variant of the CNE JNI library; keep stock companion.\n")
+        for provider in SOURCE_RUNTIME_LIBRARIES.values():
+            f.write("PRODUCT_PACKAGES += " + provider["module"] + ".vendor\n")
     generate_runtime(staged_vendor, dump, retention)
     for name in retention["extract_utils_libraries"]:
         rel = Path("vendor") / name
         require(sha(staged_vendor / "proprietary" / rel) == present[str(rel)]["sha256"],
                 "CNE JNI library changed during extraction: " + name)
-    # Avoid Soong matching a vendor-only prebuilt to the RR source
-    # system_ext module. Extract-utils MODULE= must preserve the stock stem.
-    cne_name = "libvndfwk_detect_jni_qti_nubia_vendor"
-    bp_text = (staged_vendor / "Android.bp").read_text()
-    blocks = re.findall(r"(?m)^cc_prebuilt_library_shared\s*\{\n[\s\S]*?^\}", bp_text)
-    cne_blocks = [block for block in blocks if f'name: "{cne_name}",' in block]
-    require(len(cne_blocks) == 1 and
-            'stem: "libvndfwk_detect_jni.qti",' in cne_blocks[0] and
-            '"proprietary/vendor/lib64/libvndfwk_detect_jni.qti.so"' in cne_blocks[0] and
-            not re.search(r'(?m)^    name: "libvndfwk_detect_jni\.qti",', bp_text),
-            "CNE JNI alias or stock runtime stem changed")
-    report["cne_jni_provider"] = {"module": cne_name,
-                                  "stock_install_path": "vendor/lib64/libvndfwk_detect_jni.qti.so",
-                                  "system_ext_source_module": "libvndfwk_detect_jni.qti"}
-    print("Confirmed stock CNE JNI vendor-only module alias and unchanged filename:", cne_name)
+    print("Source-owned runtime library comparison receipts:", source_runtime, flush=True)
     print("Retained stock runtime configs:", len(retention["configs"]),
           "symlink declarations:", len(retention["symlinks"]),
           "CNE libraries:", len(retention["extract_utils_libraries"]), flush=True)

@@ -2983,6 +2983,6 @@ vendor/lib64/vendor.zte.hardware.camera.transfer-V3-ndk.so
 vendor/lib64/vendor.zte.nook.modem-V2-ndk.so
 vendor/lib64/zteva_plugin.so
 
-# Source-vendor installed parity audit: retain the CNE JNI link's real target and companion.
-vendor/lib64/libvndfwk_detect_jni.qti.so;MODULE=libvndfwk_detect_jni_qti_nubia_vendor
+# CNE: retain the stock JNI link target. RR owns libvndfwk_detect_jni.qti.so
+# via its vendor-available fwk-detect module; retain the stock comparison separately.
 vendor/lib64/libvndfwk_detect_jni.qti_vendor.so

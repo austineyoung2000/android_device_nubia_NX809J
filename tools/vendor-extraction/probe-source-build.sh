@@ -76,6 +76,20 @@ for name in retention["extract_utils_libraries"]:
     path = root / "proprietary" / rel
     if not path.is_file() or path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
         sys.exit("Retained CNE library hash mismatch: " + name)
+# The original stock comparison stays available, but only RR's vendor
+# variant may install libvndfwk_detect_jni.qti.so. Do not mask system_ext.
+cne = "vendor/lib64/libvndfwk_detect_jni.qti.so"
+entry = report["source_runtime_replacements"][cne]
+assert entry["module"] == "libvndfwk_detect_jni.qti"
+source = Path(entry["provider"]).read_text()
+blocks = re.findall(r"(?m)^cc_library_shared\s*\{\n[\s\S]*?^\}", source)
+matches = [b for b in blocks if 'name: "libvndfwk_detect_jni.qti",' in b]
+assert len(matches) == 1 and re.search(r"vendor_available:\s*true", matches[0]) and re.search(r"system_ext_specific:\s*true", matches[0])
+assert not (root / "proprietary" / cne).exists()
+assert not re.search(r'(?m)^    name: "(libvndfwk_detect_jni.qti|libvndfwk_detect_jni_qti_nubia_vendor)",', (root / "Android.bp").read_text())
+assert hashlib.sha256((stock / "lib64/libvndfwk_detect_jni.qti.so").read_bytes()).hexdigest() == entry["sha256"]
+assert "PRODUCT_PACKAGES += libvndfwk_detect_jni.qti.vendor\n" in (root / "NX809J-vendor.mk").read_text()
+print("Verified single RR CNE JNI vendor provider and separate stock companion.")
 print("Verified retained stock config, symlink and CNE library inputs.")
 PY
 
@@ -520,7 +534,12 @@ for rel, target in retention["symlinks"].items():
 for rel in retention["extract_utils_libraries"]:
     if describe(rel)["installed_sha256"] != inventory["present"]["vendor/" + rel]["sha256"]:
         retention_failures.append("library:" + rel)
+cne_source = describe("lib64/libvndfwk_detect_jni.qti.so")
+if (cne_source["installed_sha256"] is None or cne_source["stock_sha256"] !=
+        inventory["source_runtime_replacements"]["vendor/lib64/libvndfwk_detect_jni.qti.so"]["sha256"]):
+    retention_failures.append("source-runtime:lib64/libvndfwk_detect_jni.qti.so")
 summary = {
+    "source_cne_jni_provider": cne_source,
     "runtime_retention_configs": len(retention["configs"]),
     "runtime_retention_symlinks": len(retention["symlinks"]),
     "runtime_retention_libraries": len(retention["extract_utils_libraries"]),

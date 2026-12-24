@@ -72,17 +72,9 @@ def lib_fixup_libtensorflowlite_jni_nubia_vendor(lib: str, partition: str, *args
     return 'libtensorflowlite_jni_nubia_vendor' if partition == 'vendor' else None
 
 
-def lib_fixup_stock_cne_jni(lib: str, partition: str, *args, **kwargs):
-    # RR fwk-detect owns the system_ext library of the same module name.
-    # Retain the stock vendor ABI and SONAME; change only vendor consumers'
-    # build-time dependency name. System/system_ext consumers stay on source.
-    return 'libvndfwk_detect_jni_qti_nubia_vendor' if partition == 'vendor' else None
-
-
 lib_fixups: lib_fixups_user_type = {
     **lib_fixups,
     ('libtensorflowlite_jni',): lib_fixup_libtensorflowlite_jni_nubia_vendor,
-    ('libvndfwk_detect_jni.qti',): lib_fixup_stock_cne_jni,
 }
 
 # RR production already omits this ZTE-only init builtin. Preserve all other bytes.

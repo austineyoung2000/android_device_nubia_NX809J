@@ -14,8 +14,8 @@ def sha(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
-def readelf(path, flag):
-    r = subprocess.run(["readelf", flag, str(path)], capture_output=True, text=True,
+def readelf(path, *flags):
+    r = subprocess.run(["readelf", *flags, str(path)], capture_output=True, text=True,
                        env=dict(os.environ, LC_ALL="C"))
     if r.returncode:
         raise ValueError(f"readelf failed for {path}: {r.stderr.strip()}")
@@ -23,6 +23,20 @@ def readelf(path, flag):
 
 def needed(path):
     return re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", readelf(path, "-d"))
+
+def exported_symbols(path):
+    """Visible dynamic definitions; not proof of all JNI/runtime compatibility."""
+    symbols = set()
+    for line in readelf(path, "--dyn-syms", "--wide").splitlines():
+        fields = line.split(None, 7)
+        if (len(fields) != 8 or not fields[0].endswith(":") or
+                not fields[0][:-1].isdigit()):
+            continue
+        _, _, _, typ, bind, vis, ndx, name = fields
+        if bind in ("GLOBAL", "WEAK", "UNIQUE") and vis in ("DEFAULT", "PROTECTED") and ndx != "UND":
+            # readelf may print a trailing version index; retain symbol version.
+            symbols.add(re.sub(r"\s+\([0-9]+\)$", "", name))
+    return symbols
 
 def elf_sections(path):
     data = path.read_bytes()
@@ -110,6 +124,19 @@ def main():
                                 "build_id":re.findall(r"Build ID:\s*(\w+)", readelf(f,"-n"))}
             except ValueError as exc:
                 entry[label] = {"error":str(exc)}
+        if rel == "lib64/libvndfwk_detect_jni.qti.so" and all(regular(roots[k]/rel) for k in ("stock_vendor","probe_vendor")):
+            try:
+                stock_exports, rr_exports = (exported_symbols(roots[k]/rel) for k in ("stock_vendor","probe_vendor"))
+                entry["source_cne_abi_review"] = {
+                    "stock_exports": len(stock_exports), "rr_exports": len(rr_exports),
+                    "stock_exports_not_in_rr": sorted(stock_exports - rr_exports),
+                    "rr_exports_not_in_stock": sorted(rr_exports - stock_exports),
+                    "stock_soname": re.findall(r"\(SONAME\).*?\[([^\]]+)\]", readelf(roots["stock_vendor"]/rel,"-d")),
+                    "rr_soname": re.findall(r"\(SONAME\).*?\[([^\]]+)\]", readelf(roots["probe_vendor"]/rel,"-d")),
+                    "status": "review-only",
+                }
+            except ValueError as exc:
+                entry["source_cne_abi_review"] = {"error": str(exc)}
         if rel in contract["files"]:
             entry["expected_v5_sha256"] = contract["files"][rel]["sha256"]
         if {"normal_vendor","probe_vendor"} <= sections.keys():

@@ -55,4 +55,12 @@ The USB source-ownership fix passed the next Soong partition check. The next err
 
 The GPU JNI ownership probe confirmed that the former device binary and the new extracted stock binary have identical SHA-256 (`763396bc25669aef665ec5e560c9fb4022ae0841188f250dbe33cad73a80df44`), and Soong successfully generated its Ninja graph. Kati then found a duplicate install destination for `vendor/etc/qspa_application_packages.xml`. The pinned RR `core-utils-vendor` revision `414fa42592568a6d9537f804c3d7dd4a95fcfd86` already defines a vendor prebuilt_etc module of that name. The production generated makefiles omitted the redundant copy; only this XML and the GPU JNI file were still listed in the old extraction declarations but absent from old vendor build rules and manual copy references. The new list explicitly leaves QSPA ownership to the existing QCOM module, retains the stock input SHA-256 separately, and reports the RR provider digest at probe time. If the stock and RR XML differ, review the application/subsystem configuration before runtime testing. Updated accounting: 2,872 extract-utils files, 114 manual stock files, one source-owned USB interface and one source-owned QSPA config (2,988 total inputs accounted for).
 
+The maintainer's QSPA comparison was byte-identical (`be5194b5b7ce1c274cac439406ee983b03f7342979e9a20d8c0f955e4f3fc8f4`) and the complete `m nothing` graph passed both Soong and Kati. Reuse that verified candidate for the first isolated image build:
+
+```bash
+bash device/nubia/NX809J/tools/vendor-extraction/probe-source-build.sh /path/to/completed-extraction --vendor-image
+```
+
+The optional image mode runs `m vendorimage` under the same private, read-only mount with the same isolated output; it does not disable ELF checks, invoke the normal hybrid OTA builder, sign a release OTA or flash a device. After a successful image build, it reports the image digest, eight installed V5 contract hashes, selected hardware files, and stock-vs-installed path and symlink differences in `WORK/installed-audit`. These are staging-tree checks, not final filesystem metadata or SELinux/VINTF verification. The known prebuilt kernel remains unchanged. Do not flash the image or merge this branch until the final image and runtime have been validated.
+
 Known limitation: the full source-built vendor build and runtime validation remain outstanding.

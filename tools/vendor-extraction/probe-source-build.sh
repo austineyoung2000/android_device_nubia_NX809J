@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
-# Experimental graph-only build. Private bind mount; no normal OTA packaging.
+# Experimental graph or vendor image build. Private bind mount; no normal OTA packaging.
 set -euo pipefail
-[[ $# == 1 ]] || { echo "Usage: $0 /path/to/completed-extraction" >&2; exit 2; }
+[[ $# == 1 || $# == 2 ]] || { echo "Usage: $0 /path/to/completed-extraction [--vendor-image]" >&2; exit 2; }
+TARGET=nothing
+if [[ $# == 2 ]]; then
+    [[ "$2" == "--vendor-image" ]] || { echo "Unknown option: $2" >&2; exit 2; }
+    TARGET=vendorimage
+fi
 [[ $EUID != 0 ]] || { echo "Run as your normal build user, not root" >&2; exit 2; }
 
 SRC=$(pwd -P)
@@ -91,11 +96,11 @@ fi
 
 command -v sudo >/dev/null
 command -v unshare >/dev/null
-echo "Probing graph with isolated output: $OUT"
+echo "Building target $TARGET with isolated output: $OUT"
 echo "The existing vendor directory and legacy GPU JNI provider are only overlaid within a private mount namespace."
-sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" <<'ROOT'
+sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" <<'ROOT'
 set -euo pipefail
-src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9
+src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10}
 mount --bind "$candidate" "$mountpoint"
 mount -o remount,bind,ro "$mountpoint"
 cleanup() {
@@ -117,7 +122,96 @@ cd "$1"
 source build/envsetup.sh
 lunch lineage_NX809J cp2a userdebug
 export LINEAGE_BUILD=NX809J
-m nothing
-' _ "$src"
+m "$2"
+' _ "$src" "$target"
 ROOT
-echo "Graph-only test complete. No vendor image, signing, flashing or production artifact pruning requested."
+if [[ "$TARGET" == nothing ]]; then
+    echo "Graph-only test complete. No vendor image, release OTA, flashing or production artifact pruning requested."
+else
+    PRODUCT="$SRC/$OUT/target/product/NX809J"
+    [[ -s "$PRODUCT/vendor.img" && -d "$PRODUCT/vendor" ]] ||
+        { echo "Build returned success but vendor image or staging directory is missing" >&2; exit 1; }
+    python3 - "$WORK" "$PRODUCT" <<'PY'
+from pathlib import Path
+import hashlib, json, os, sys
+
+work, product = map(Path, sys.argv[1:])
+inventory = json.loads((work / "inventory.json").read_text())
+candidate = work / "source-root/vendor/nubia/NX809J"
+contract = json.loads((candidate / "native-display-v5.json").read_text())
+dump = Path(inventory["raw_dump_path"]) / "vendor"
+stage = product / "vendor"
+image = product / "vendor.img"
+out = work / "installed-audit"
+out.mkdir(exist_ok=True)
+
+def sha(p):
+    with p.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+def paths(root):
+    found, links = set(), {}
+    for base, dirs, files in os.walk(root, followlinks=False):
+        for name in dirs + files:
+            p = Path(base) / name
+            rel = str(p.relative_to(root))
+            if p.is_symlink():
+                links[rel] = os.readlink(p)
+                found.add(rel)
+            elif p.is_file():
+                found.add(rel)
+    return found, links
+
+def describe(rel):
+    s, b = dump / rel, stage / rel
+    def digest(p):
+        return sha(p) if p.is_file() and not p.is_symlink() else None
+    stock, built = digest(s), digest(b)
+    return {"stock_sha256": stock, "installed_sha256": built,
+            "stock_match": bool(stock and built and stock == built)}
+
+stock, sl = paths(dump)
+installed, il = paths(stage)
+missing = sorted(stock - installed)
+extra = sorted(installed - stock)
+link_missing = sorted(set(sl) - set(il))
+link_changed = sorted(p for p in sl.keys() & il.keys() if sl[p] != il[p])
+(out / "missing-stock-paths.txt").write_text("".join(p + "\n" for p in missing))
+(out / "extra-installed-paths.txt").write_text("".join(p + "\n" for p in extra))
+(out / "missing-stock-symlinks.txt").write_text("".join(f"{p}\t{sl[p]}\n" for p in link_missing))
+(out / "changed-stock-symlinks.txt").write_text("".join(f"{p}\t{sl[p]}\t{il[p]}\n" for p in link_changed))
+
+v5 = {}
+for rel, expected in contract["files"].items():
+    p = stage / rel
+    actual = sha(p) if p.is_file() and not p.is_symlink() else None
+    v5[rel] = {"expected": expected["sha256"], "installed": actual, "matches": actual == expected["sha256"]}
+review = [
+    "lib64/libtensorflowlite_gpu_jni.so",
+    "lib64/libmodem_device_ids_bindgen.dylib.so",
+    "lib64/android.hardware.usb-V3-ndk.so",
+    "etc/qspa_application_packages.xml",
+    "bin/hw/vendor.qti.hardware.display.allocator-service",
+    "bin/hw/vendor.qti.hardware.display.demura-service",
+    "lib64/vendor.qti.hardware.display.snapalloc-impl.so",
+    "etc/vintf/manifest/mapper.qti.xml",
+]
+summary = {
+    "status": "vendor-image-built-staging-review-only-not-flash-ready",
+    "image": str(image), "image_size": image.stat().st_size, "image_sha256": sha(image),
+    "v5_installed_contract_matches": all(x["matches"] for x in v5.values()),
+    "v5_installed": v5,
+    "selected_runtime_files": {rel: describe(rel) for rel in review},
+    "stock_paths": len(stock), "installed_paths": len(installed),
+    "stock_paths_not_in_stage": len(missing), "extra_stage_paths": len(extra),
+    "stock_symlinks": len(sl), "installed_symlinks": len(il),
+    "stock_symlink_paths_not_present_as_symlinks": len(link_missing),
+    "stock_symlink_targets_changed": len(link_changed),
+}
+(out / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
+print(json.dumps(summary, indent=2, sort_keys=True))
+print("Reports:", out)
+print("Staging inventory is not a verification of the final filesystem, AVB, SELinux, or VINTF. Do not flash.")
+PY
+    echo "Source vendor image built. No release OTA, flashing or production artifact pruning requested."
+fi

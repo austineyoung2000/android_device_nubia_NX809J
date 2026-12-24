@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Resurrected Remix 17 / Android 17 — RedMagic 11 Pro (NX809J / canoe).
-  Native SM8850 V5 display baseline, tested on hardware.
+  EXPERIMENTAL 11.5.6 MR1 GB vendor-only migration; V5 base tested, migration not boot-tested.
 
   Install ONE copy as .repo/local_manifests/zz-nx809j-rr17.xml.
   manifest/nx809j.xml and manifest/nx809j-rr17.xml are identical aliases.
@@ -9,16 +9,16 @@
   This device overlay does not replace RR frameworks or SM8750 projects.
   The RR-based NX809J Settings branch supplies the device-only refresh-rate picker.
   Core, HAL, interface and vendor are pinned to the validated V5 contract.
-  The hybrid UPDATE preserves the stock-derived Android 16 donor except
-  for the eight audited source-built display files.
+  The experimental hybrid reconstructs the exact audited July vendor via local
+  delta, then overlays the eight audited source-built V5 display files.
 -->
 <manifest>
   <project name="austineyoung2000/android_device_nubia_NX809J"
-           path="device/nubia/NX809J" remote="github" revision="nx809j-rr17-display-exp" />
+           path="device/nubia/NX809J" remote="github" revision="nx809j-rr17-vendor-11.5.6-exp" />
   <project name="IronShing/android_kernel_nubia_NX809J"
            path="device/nubia/NX809J-kernel" remote="github" revision="lineage-23" />
   <project name="austineyoung2000/android_vendor_nubia_NX809J"
-           path="vendor/nubia/NX809J" remote="github" revision="d5f6a68b434f3bf5bb44ce472045091c3197d724" upstream="refs/heads/nx809j-rr17-display-exp" />
+           path="vendor/nubia/NX809J" remote="github" revision="947e8cc8349db02b6f8e4ea43ca615d774f1d551" upstream="refs/heads/nx809j-rr17-vendor-11.5.6-exp" />
   <!-- Native SM8850 paths; retain RR's separate SM8750 projects. -->
   <remove-project name="hardware_qcom-caf_sm8850_display_core" />
   <project name="austineyoung2000/hardware_qcom-caf_sm8850_display_core"

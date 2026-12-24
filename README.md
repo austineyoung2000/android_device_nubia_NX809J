@@ -1,3 +1,32 @@
+# Experimental RR 17 NX809J / 11.5.6 MR1 GB vendor-only migration
+
+**NOT BOOT TESTED.** This isolated branch is based on the known working
+`nx809j-rr17-display-exp` branch and must not replace that branch.
+The pinned native SM8850 source revisions, eight V5 display binaries, Settings
+picker, and V5 build contract remain unchanged.
+
+1. Generate a local VCDIFF using the vendor checkout's
+   `firmware/11.5.6/make-delta.sh` and the exact audited old/new vendor images.
+2. Sync the manifest from this branch (one NX809J local manifest only).
+3. Use the dedicated `nx809j-ota-1156 --native-v5 --update --vintf-only` packaging
+   helper with a matching completed EDL kit/target-files. The regular stable
+   `nx809j-ota` helper is deliberately refused by the experimental contract.
+4. The helper decodes the delta, verifies the exact 11.5.6 vendor SHA-256 and
+   AVB hashtree, reconstructs EROFS with all stock metadata and the eight V5
+   replacements, checks partition size and staged VINTF. Old ODM, DLKM, kernel,
+   boot and static partitions are preserved. There is **no automatic cleanup**
+   of existing builds in this experiment.
+5. Do not flash until the ODM/DLKM/kernel and HAL compatibility audit is complete.
+   Even successful VINTF and signature checks do not prove runtime compatibility.
+
+The stable documentation below describes the original V5 baseline, not the
+boot status of this experimental vendor. The newer vendor has different camera
+and modem AIDL libraries, new init/VINTF fragments and vendor SELinux policy.
+The build-time proprietary definitions remain pinned to V5; the full vendor
+migration happens at the hybrid packaging stage, not `m vendorimage`.
+
+---
+
 # Resurrected Remix 17 — RedMagic 11 Pro (NX809J)
 
 Device tree for **Resurrected Remix (RR) 17 / Android 17** on the REDMAGIC 11 Pro, maintained by **Austin Young (EliteDarkKaiser)**.

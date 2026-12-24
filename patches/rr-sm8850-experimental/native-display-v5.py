@@ -22,6 +22,11 @@ import io
 DONOR_SHA = "259f7bc6162c3b556e71c3cea87a6d935f7e270ded7124af3123a43d826706eb"
 DONOR_SIZE = 1285353472
 DONOR_UUID = "be7b7c92-56bf-49a1-af99-1b9495f942f4"
+# The original V5 donor constants and the eight V5 binary pins remain unchanged.
+EXPERIMENT = json.loads("{\"format\":1,\"device\":\"NX809J\",\"platform\":\"canoe\",\"android_vendor_sdk\":36,\"baseline\":\"11.0.18-GB\",\"target\":\"11.5.6MR1-GB\",\"method\":\"xdelta3-vcdiff\",\"source\":{\"size\":1285353472,\"sha256\":\"259f7bc6162c3b556e71c3cea87a6d935f7e270ded7124af3123a43d826706eb\"},\"target_vendor\":{\"size\":1369305088,\"sha256\":\"cfa2b38c8a330f2b2fd06ad550d6eb61191c13c55503e825c89287bc09eab5fa\",\"uuid\":\"d3826e9b-442c-dc5b-b0eb-e8a695380bc4\"},\"display_contract\":\"native-display-v5.json\",\"scope\":\"vendor-only; stock 11.5.6 vendor then eight pinned V5 display files; old ODM/DLKM/boot unchanged\"}")
+NEW_VENDOR = EXPERIMENT["target_vendor"]
+DELTA_DIR = Path(".cache/nx809j/vendor-11.5.6")
+
 CORE = "cd41ca0ccf7e562901193bcd2adaadfa43fb8e50"
 HAL = "5d4394810ea68c75cbe29b29f8f79b80f036e87a"
 SHARED = "android_vendor_arm64_armv9-a_shared"
@@ -195,17 +200,21 @@ def make_vendor(args):
           "Run make-vendor via sudo from your normal build account")
     uid, gid = int(os.environ["SUDO_UID"]), int(os.environ["SUDO_GID"])
     check(uid > 0, "Refusing root build account")
+    experimental = args.vendor_1156
+    donor_sha = NEW_VENDOR["sha256"] if experimental else DONOR_SHA
+    donor_size = NEW_VENDOR["size"] if experimental else DONOR_SIZE
+    donor_uuid = NEW_VENDOR["uuid"] if experimental else DONOR_UUID
     donor, out, report = args.donor.absolute(), args.output.absolute(), args.report.absolute()
     check(out != report and out != donor and report != donor, "Outputs must be distinct")
     for p in (out, report):
         check(p.parent.is_dir() and not os.path.lexists(p), "Output already exists or parent missing: "+str(p))
     regular(donor)
-    check(donor.stat().st_size == DONOR_SIZE and sha(donor) == DONOR_SHA,
+    check(donor.stat().st_size == donor_size and sha(donor) == donor_sha,
           "Wrong donor vendor image; no writes performed")
     data = input_archive(args.archive)
     with donor.open("rb") as f:
         f.seek(-64, os.SEEK_END)
-        check(f.read(4) != b"AVBf", "Unexpected embedded AVB footer")
+        check((f.read(4) == b"AVBf") == experimental, "Unexpected donor AVB footer state")
     tools = args.bin.resolve()
     for n in ("mkfs.erofs", "fsck.erofs"):
         check(os.access(tools/n, os.X_OK), "Missing host tool: "+n)
@@ -229,21 +238,22 @@ def make_vendor(args):
         matched(before, inventory(tree), PINS)
         print("Building EROFS; preserving IDs, modes, labels, hardlinks and mtimes", flush=True)
         run(tools/"mkfs.erofs", "-zlz4hc,level=9", "-b4096", "--preserve-mtime",
-            "-U"+DONOR_UUID, "--mount-point=/vendor", candidate, tree)
-        check(0 < candidate.stat().st_size <= DONOR_SIZE, "Rebuilt vendor exceeds original partition extent")
+            "-U"+donor_uuid, "--mount-point=/vendor", candidate, tree)
+        check(0 < candidate.stat().st_size <= donor_size, "Rebuilt vendor exceeds original partition extent")
         with candidate.open("r+b") as f:
-            f.truncate(DONOR_SIZE)
+            f.truncate(donor_size)
         run(tools/"fsck.erofs", candidate)
         with mounted(candidate, final):
             after = inventory(final)
             normalized = matched(before, after, PINS)
         fingerprint = sha(candidate)
-        check(sha(donor) == DONOR_SHA, "Donor changed unexpectedly")
-        record = {"format": 1, "donor_sha256": DONOR_SHA, "candidate_sha256": fingerprint,
-                  "candidate_size": DONOR_SIZE, "files": PINS, "entries": len(before),
+        check(sha(donor) == donor_sha, "Donor changed unexpectedly")
+        record = {"format": 1, "donor_sha256": donor_sha, "candidate_sha256": fingerprint,
+                  "candidate_size": donor_size, "files": PINS, "entries": len(before),
                   "metadata_verified": True, "symlink_mode_normalizations": normalized,
                   "core": CORE, "hal": HAL,
-                  "avb_footer": False, "vbmeta_policy": "retain existing donor bytes"}
+                  "avb_footer": False, "vbmeta_policy": "retain existing donor bytes",
+                  "vendor_11_5_6_experimental": experimental}
         receipt = work/"receipt.json"
         receipt.write_text(json.dumps(record, indent=2, sort_keys=True)+"\n")
         export_new(candidate, out, uid, gid)
@@ -278,6 +288,11 @@ def validate_config(root):
                   for rel, (name, digest) in FILES.items()},
     }
     check(json.loads(config.read_text()) == expected, "Mismatched vendor V5 contract")
+    recipe = config.parent/"firmware/11.5.6/vendor-delta.json"
+    regular(recipe)
+    check(json.loads(recipe.read_text()) == EXPERIMENT, "Wrong 11.5.6 delta contract")
+    check(os.environ.get("NX809J_VENDOR_1156") == "1",
+          "Use the dedicated nx809j-ota-1156 helper; refusing to label this as standard V5")
 
 
 def collect_source(root, target_files, output):
@@ -305,29 +320,54 @@ def collect_source(root, target_files, output):
 
 
 def apply_overlay(root, host_bin, w, images, expected, archive):
-    """Reconstruct only the verified donor vendor. Keep all other partition hashes."""
+    """Decode exact audited stock vendor, then rebuild with the eight pinned V5 files."""
+    validate_config(root)
+    check(os.geteuid() != 0, "Run OTA generation as the normal build user")
     vendor = images/"vendor.img"
-    check(sha(vendor) == DONOR_SHA, "Wrong donor vendor at OTA stage")
+    check(vendor.stat().st_size == DONOR_SIZE and sha(vendor) == DONOR_SHA,
+          "Wrong pinned 11.0.18 donor vendor")
+    delta = Path.home()/DELTA_DIR/"vendor.xdelta"
+    regular(delta)
+    check(0 < delta.stat().st_size <= NEW_VENDOR["size"] + 64*1024*1024,
+          "Unexpected vendor delta size")
+    check(shutil.which("xdelta3") is not None, "Install xdelta3")
+    os.environ.pop("XDELTA", None)
+    stock_dir = w/"stock-1156"
+    stock_dir.mkdir()
+    stock = stock_dir/"vendor.img"
+    run("xdelta3", "-d", "-B", "536870912", "-s", vendor, delta, stock)
+    check(stock.stat().st_size == NEW_VENDOR["size"] and sha(stock) == NEW_VENDOR["sha256"],
+          "Decoded vendor does not match the verified 11.5.6 stock image")
+    run(host_bin/"avbtool", "verify_image", "--image", stock)
+    print("Verified exact 11.5.6 vendor and its hashtree.", flush=True)
+    stock_tree = w/"STOCK_1156_VENDOR"
+    run(host_bin/"fsck.erofs", "--extract="+str(stock_tree), stock)
+    before = inventory(stock_tree, metadata=False)
     candidate, receipt = w/"native-vendor.img", w/"native-display-v5.json"
     run("sudo", "/usr/bin/python3", "-I", Path(__file__).resolve(), "make-vendor",
-        "--donor", vendor, "--archive", archive, "--bin", host_bin,
+        "--vendor-1156", "--donor", stock, "--archive", archive, "--bin", host_bin,
         "--output", candidate, "--report", receipt)
     record = json.loads(receipt.read_text())
-    check(record.get("format") == 1 and record.get("donor_sha256") == DONOR_SHA
+    check(record.get("format") == 1 and record.get("donor_sha256") == NEW_VENDOR["sha256"]
           and record.get("files") == PINS and record.get("metadata_verified") is True
-          and record.get("candidate_size") == DONOR_SIZE and record.get("avb_footer") is False
-          and record.get("core") == CORE and record.get("hal") == HAL,
-          "Invalid vendor reconstruction receipt")
-    check(candidate.stat().st_size == DONOR_SIZE and sha(candidate) == record.get("candidate_sha256"),
+          and record.get("candidate_size") == NEW_VENDOR["size"] and record.get("avb_footer") is False
+          and record.get("core") == CORE and record.get("hal") == HAL
+          and record.get("vendor_11_5_6_experimental") is True,
+          "Invalid experimental vendor reconstruction receipt")
+    check(candidate.stat().st_size == NEW_VENDOR["size"] and sha(candidate) == record.get("candidate_sha256"),
           "Candidate vendor does not match receipt")
-    before = inventory(w/"VENDOR", metadata=False)
     shutil.copyfile(candidate, vendor)
     check(sha(vendor) == record["candidate_sha256"], "Candidate copy mismatch")
     shutil.rmtree(w/"VENDOR")
     run(host_bin/"fsck.erofs", "--extract="+str(w/"VENDOR"), vendor)
     matched(before, inventory(w/"VENDOR", metadata=False), PINS)
-    expected["vendor"] = (DONOR_SIZE, record["candidate_sha256"])
-    print("Verified V5 vendor substituted; all other partition hashes unchanged.", flush=True)
+    expected["vendor"] = (NEW_VENDOR["size"], record["candidate_sha256"])
+    record.update(source_vendor_sha256=DONOR_SHA, delta_sha256=sha(delta),
+                  baseline="11.5.6MR1-GB-vendor-only-experimental",
+                  unchanged_partitions=sorted(n for n in expected if n != "vendor"))
+    receipt.write_text(json.dumps(record, indent=2, sort_keys=True)+"\n")
+    shutil.rmtree(stock_tree)
+    print("Verified exact stock 11.5.6 + eight V5 files. Other partition hashes unchanged.", flush=True)
     return receipt
 
 
@@ -335,6 +375,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     subs = ap.add_subparsers(dest="command", required=True)
     mv = subs.add_parser("make-vendor", help="Reconstruct and compare EROFS vendor")
+    mv.add_argument("--vendor-1156", action="store_true", help="Use the audited 11.5.6 target vendor")
     for name in ("donor", "archive", "bin", "output", "report"):
         mv.add_argument("--"+name, required=True, type=Path)
     args = ap.parse_args()

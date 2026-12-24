@@ -1,0 +1,36 @@
+# NX809J RR17 experimental self-extraction
+
+The first phase of the Muppets-style source vendor experiment. The production device and vendor trees, V5, recovery and normal hybrid OTA packaging remain untouched. This branch deliberately does not generate an installable OTA.
+
+## Run on your Linux build machine
+
+Prefer a dedicated RR source checkout. Do not replace the primary local manifest in a source tree containing uncommitted changes. Install only one NX809J manifest: [manifest/nx809j-source-vendor-exp.xml](../../manifest/nx809j-source-vendor-exp.xml). It retains the exact native V5 hardware pins and uses the experimental device/vendor refs.
+
+From the RR root, with host `lpunpack`, `fsck.erofs`, `avbtool` built (and the existing RR extract-utils/prebuilts synced):
+
+```bash
+python3 device/nubia/NX809J/tools/vendor-extraction/extract-stock.py \
+  --vendor-image "$HOME/nx809j-11.5.6-vendor-audit/images/vendor_a.img" \
+  --work "$HOME/nx809j-source-vendor-audit-$(date +%Y%m%d-%H%M%S)"
+```
+
+Alternatively use `--super "$HOME/Downloads/11sPro_11.5.6MR1GB/super.img"` in place of `--vendor-image`. Do not run as root. Neither option writes input images, device partitions or source files.
+
+Start with the inventory; inspect `missing.txt`, `stock-unlisted.txt` and `inventory.json`. The list is based on 2,841 previous declared entries: six listed V5 targets are removed from extraction (all eight are guarded, two were already absent); two retired ZTE AIDL blobs are removed, and 50 new July paths added (one was already declared). The 2,883 unique targets preserve prior flags, module names and renames. No discretionary debloat is performed. Source-built replacements, generated files, manual PCF paths, firmware/symlink handling and dependencies need reconciliation.
+
+After the missing paths are reviewed and resolved, repeat with a **different new work directory** and `--generate`:
+
+```bash
+python3 device/nubia/NX809J/tools/vendor-extraction/extract-stock.py \
+  --vendor-image "$HOME/nx809j-11.5.6-vendor-audit/images/vendor_a.img" \
+  --work "$HOME/nx809j-source-vendor-candidate-$(date +%Y%m%d-%H%M%S)" \
+  --generate
+```
+
+The extractor uses the current LineageOS-style `extract-files.py` and its fixups with a fresh, isolated source root. It emits staged blobs and generated makefiles in `WORK/source-root/vendor/nubia/NX809J`. It checks all destinations and requires the four generated build files. It appends the V5 source module include and copies the versioned V5 and firmware metadata. It never uploads proprietary bytes or substitutes old blobs. Any failures require review; do not bypass them.
+
+## Before integrating or building
+
+Compare generated Soong/makefiles and `unresolved_direct_device_paths` against the original vendor and device rules. Reconcile custom init/VINTF attachments, file paths, source-built overrides, module renames, dependencies, firmware symlinks, policy/metadata, and existing ODM/kernel/DLKM contract. Keep V5 source hashes fixed and verify vendor hardware/performance components including `gameperfd` and `redmagic_hw_arm.rc`. The current production preflight intentionally rejects unvalidated branch revisions; do not loosen it or run the normal hybrid builder to test a source vendor. The next phase is a source-built vendor target-files audit and a separately labeled signed UPDATE only after those gates pass. See the vendor branch's firmware/11.5.6/source-extraction.md for the complete hardware review.
+
+Known limitation: no real firmware extraction or source build has been run on this branch yet; the actual firmware is on the maintainer's PC. Synthetic inventory/parser tests cannot establish runtime or ABI compatibility.

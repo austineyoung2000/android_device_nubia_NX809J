@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- NX809J RR 17: experimental self-extracted source-vendor staging only.
+  Do not use the normal hybrid OTA builder as a source-vendor test.
+  Use ONE local manifest, in a separate source checkout if possible.
+  V5 core/HAL/intf and RR Settings revisions are unchanged.
+-->
+<manifest>
+  <project name="austineyoung2000/android_device_nubia_NX809J"
+           path="device/nubia/NX809J" remote="github" revision="nx809j-rr17-vendor-extract-exp" />
+  <project name="IronShing/android_kernel_nubia_NX809J"
+           path="device/nubia/NX809J-kernel" remote="github" revision="lineage-23" />
+  <project name="austineyoung2000/android_vendor_nubia_NX809J"
+           path="vendor/nubia/NX809J" remote="github" revision="df3435090e50f80fe34fa1b6c89134266a43edbb" upstream="refs/heads/nx809j-rr17-vendor-extract-exp" />
+  <!-- Native SM8850 paths; retain RR's separate SM8750 projects. -->
+  <remove-project name="hardware_qcom-caf_sm8850_display_core" />
+  <project name="austineyoung2000/hardware_qcom-caf_sm8850_display_core"
+           path="hardware/qcom-caf/sm8850/display/core" remote="github"
+           revision="cd41ca0ccf7e562901193bcd2adaadfa43fb8e50" upstream="refs/heads/rr-17.0-nx809j-zte-exp" groups="qcom" />
+  <remove-project name="hardware_qcom-caf_sm8850_display_hal" />
+  <project name="austineyoung2000/hardware_qcom-caf_sm8850_display_hal"
+           path="hardware/qcom-caf/sm8850/display/hal" remote="github"
+           revision="5d4394810ea68c75cbe29b29f8f79b80f036e87a" upstream="refs/heads/rr-17.0-nx809j-zte-exp" groups="qcom" />
+  <extend-project name="LineageOS/android_vendor_qcom_opensource_display-intf"
+                  path="hardware/qcom-caf/sm8850/display/intf"
+                  revision="70a4f1221f36758cb22595470571fcee5b976561" />
+  <!-- Apply only to Settings in this NX809J overlay, including an earlier personal RR override. -->
+  <remove-project name="packages_apps_Settings" path="packages/apps/Settings" optional="true" />
+  <remove-project name="austineyoung2000/packages_apps_Settings" path="packages/apps/Settings" optional="true" />
+  <project name="austineyoung2000/packages_apps_Settings" path="packages/apps/Settings"
+           remote="github" revision="3dae00b95be3a2ef7d2ffac9e60ccc6fe926db8f"
+           upstream="refs/heads/rr-17.0-nx809j-display" groups="pdk-fs,pdk-cw-tvc,sysui-studio" />
+</manifest>

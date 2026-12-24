@@ -209,3 +209,7 @@ The stock **REDMAGIC OS 11.0.18 GB** baseline and the appropriate unlocked/Orang
 - **ZTE/Nubia/REDMAGIC** — original firmware and vendor components; **Coding-BR/WildKernels** — prebuilt kernel work.
 
 The shoulder-trigger merged-touch engine includes work from [RedMagic Trigger Bridge](https://github.com/austineyoung2000/Redmagic-Trigger-Bridge) (GPL-3.0). Historical A16/LOS and Evolution X material remains in Git history and in explicitly marked legacy patch documentation; do not use those manifests or instructions for this branch.
+
+## Experimental source vendor
+
+This separate branch adds verified stock extraction and isolated LineageOS-style vendor generation. See [self-extraction and validation](tools/vendor-extraction/README.md). Normal hybrid V5 packaging is not a source-built vendor test; no runtime guarantee or OTA is provided by this staging phase.

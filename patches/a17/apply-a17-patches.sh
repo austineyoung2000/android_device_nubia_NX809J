@@ -33,4 +33,5 @@ apply packages/apps/FaceUnlock          packages_apps_FaceUnlock          # came
 apply packages/apps/SecureElement       packages_apps_SecureElement       # absent eSE terminal never blocks main thread
 apply packages/modules/Nfc              packages_modules_Nfc              # Type-F on the eSE F route (FeliCa)
 bash "$HERE/apply-ota-guard.sh" || exit 1
+bash "$HERE/apply-recovery-touch.sh" || exit 1
 echo "done."

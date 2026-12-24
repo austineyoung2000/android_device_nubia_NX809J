@@ -9,7 +9,7 @@ Use the existing RR checkout with the NX809J QTI recovery, startup trigger and s
 ```bash
 set -e
 ota="$HOME/scripts-for-backup/Austin/RedMagic/nx809j-ota"
-echo "da674a83864045c205205ffd69cf638e4a94a3830d5021e4a4a704b7a7583f44  $ota" | sha256sum -c -
+echo "81eb99f09f5e0d2787f6e83c5e608fa9003fadd9cb0c534f1962134080738dcb  $ota" | sha256sum -c -
 python3 -B test-merge.py
 bash install.sh --check
 bash install.sh

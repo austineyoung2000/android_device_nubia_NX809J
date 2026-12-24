@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Read-only verification of the effective RR manifest and NX809J namespace.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+top="$(cd "$here/../../../../.." && pwd)"
+cd "$top"
+[[ -d .repo ]] || { echo "Run from a synced RR Android source checkout." >&2; exit 1; }
+tmp="$(mktemp)"
+trap 'rm -f "$tmp"' EXIT
+repo manifest -o "$tmp"
+python3 - "$tmp" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+root = ET.parse(sys.argv[1]).getroot()
+projects = {}
+for p in root.iter("project"):
+    projects.setdefault(p.get("path", p.get("name")), []).append(p)
+expected = {}
+for chip in ("sm8750", "sm8850"):
+    for part in ("core", "hal", "intf"):
+        name = (f"hardware_qcom-caf_{chip}_display_{part}"
+                if (chip, part) != ("sm8850", "intf")
+                else "LineageOS/android_vendor_qcom_opensource_display-intf")
+        expected[f"hardware/qcom-caf/{chip}/display/{part}"] = (name, None)
+expected.update({
+    "device/nubia/NX809J": ("austineyoung2000/android_device_nubia_NX809J", "nx809j-rr17-display-exp"),
+    "vendor/nubia/NX809J": ("austineyoung2000/android_vendor_nubia_NX809J", "nx809j-rr17-display-exp"),
+    "device/nubia/NX809J-kernel": ("IronShing/android_kernel_nubia_NX809J", "lineage-23"),
+})
+errors = []
+for path, (name, rev) in expected.items():
+    matches = projects.get(path, [])
+    if len(matches) != 1 or matches[0].get("name") != name:
+        errors.append(f"{path}: expected one project {name}; got {[p.get('name') for p in matches]}")
+    elif rev and (matches[0].get("revision") or "").removeprefix("refs/heads/") != rev:
+        errors.append(f"{path}: expected revision {rev}; got {matches[0].get('revision')}")
+if errors:
+    raise SystemExit("\n".join(errors))
+print("Effective manifest: correct native display paths and NX809J test branches.")
+PY
+for path in hardware/qcom-caf/{sm8750,sm8850}/display/{core,hal,intf} device/nubia/NX809J vendor/nubia/NX809J; do
+    [[ "$(git -C "$path" rev-parse --show-toplevel)" == "$(cd "$path" && pwd -P)" ]] || {
+        echo "Not a separate synced project: $path" >&2; exit 1;
+    }
+    printf '%s %s\n' "$path" "$(git -C "$path" rev-parse HEAD)"
+    if [[ -n "$(git -C "$path" status --porcelain --untracked-files=no)" ]]; then
+        echo "WARNING: tracked local modifications in $path"
+    fi
+done
+grep -Eq '^ *hardware/qcom-caf/sm8850[[:space:]]' device/nubia/NX809J/device.mk
+grep -Eq '"hardware/qcom-caf/sm8850"' vendor/nubia/NX809J/Android.bp
+grep -Eq '^TARGET_USES_PREBUILT_VENDOR_SEPOLICY[[:space:]]*:=[[:space:]]*true' device/nubia/NX809J/BoardConfig.mk
+grep -Eq '^UM_6_12_FAMILY[[:space:]]*:?=[[:space:]].*\bcanoe\b' hardware/qcom-caf/common/qcom_defs.mk
+echo "Native SM8850 preflight passed. Next: lunch, m nothing, then your usual build."
+echo "Keep the same stock-derived vendor/ODM/DLKM images; this script does not validate or flash images."

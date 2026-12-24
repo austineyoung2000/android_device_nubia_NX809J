@@ -19,7 +19,7 @@ from extract_utils.main import (
 
 namespace_imports = [
     'device/nubia/NX809J',
-    'hardware/qcom-caf/sm8750',
+    'hardware/qcom-caf/sm8850',
     'hardware/qcom-caf/wlan',
     'vendor/qcom/opensource/commonsys-intf/display',
     # Namespaces required to resolve source-built modules whose

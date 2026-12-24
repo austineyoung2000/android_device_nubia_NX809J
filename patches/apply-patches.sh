@@ -39,9 +39,7 @@ apply packages/apps/CarrierConfig  packages_apps_CarrierConfig
 # /system_ext. Mirror: IronShing/android_hardware_lineage_interfaces @ nx809j.
 apply hardware/lineage/interfaces   hardware_lineage_interfaces
 
-# Display: the local_manifest pulls the OnePlus-SM8850 display source (sm8850,
-# composer3-V4) to the sm8750/display path; these carry the NX809J port fixes
-# (SetupAtomic bounds fix, header wiring, libvmmem, namespace). See sm8850 README.
-apply hardware/qcom-caf/sm8750/display/core  display_sm8850/core
-apply hardware/qcom-caf/sm8750/display/hal   display_sm8850/hal
+# RR supplies native SM8850 display. Never patch the genuine SM8750 projects
+# with the old NX809J alias-path display patches. The stock-derived A16 vendor
+# remains the runtime display stack; optional native source patches are staged separately.
 echo "done."

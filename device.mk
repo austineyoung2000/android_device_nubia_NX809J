@@ -519,7 +519,7 @@ PRODUCT_BUILD_SUPER_PARTITION := true
 
 # Soong namespaces
 PRODUCT_SOONG_NAMESPACES += \
-    hardware/qcom-caf/sm8750 \
+    hardware/qcom-caf/sm8850 \
     hardware/qcom-caf/wlan \
     hardware/qcom-caf/wlan/qcwcn \
     vendor/qcom/opensource/commonsys-intf/display \

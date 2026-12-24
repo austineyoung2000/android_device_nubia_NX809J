@@ -26,8 +26,8 @@ apply() {  # $1 = repo path (rel to TOP)   $2 = patch subdir
 
 # build/make signing fix: upstream in EvolutionX 12.3 (2fa923193d), no longer patched here.
 apply device/qcom/sepolicy              device_qcom_sepolicy              # gppservice -> gmscore_app/system_app
-apply device/qcom/sepolicy_vndr/sm8750  device_qcom_sepolicy_vndr_sm8750  # canoe genfs_contexts slash
-apply hardware/qcom-caf/common          hardware_qcom-caf_common          # canoe in UM_6_6_FAMILY
+# RR already maps canoe to UM_6_12_FAMILY / SM8850 and provides its genfs context.
+# Do not reapply EvoX's SM8750 alias and old platform-family patches.
 apply packages/apps/Glimpse             packages_apps_Glimpse             # shared-URI metadata crash
 apply packages/apps/FaceUnlock          packages_apps_FaceUnlock          # camera2 capture (under-display camera)
 apply packages/apps/SecureElement       packages_apps_SecureElement       # absent eSE terminal never blocks main thread

@@ -4,6 +4,9 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
+import re
+from pathlib import Path
+
 from extract_utils.fixups_blob import (
     blob_fixup,
     blob_fixups_user_type,
@@ -74,7 +77,21 @@ lib_fixups: lib_fixups_user_type = {
     ('libtensorflowlite_jni',): lib_fixup_libtensorflowlite_jni_nubia_vendor,
 }
 
+# RR production already omits this ZTE-only init builtin. Preserve all other bytes.
+def disable_stock_concat_props_zte(ctx, file, file_path, *args, **kwargs):
+    path = Path(file_path)
+    data = path.read_bytes()
+    pattern = rb"(?m)^([ \t]*)concat_props_zte([ \t]*)(?=\r?$)"
+    replacement = rb"\1# concat_props_zte  # Disabled: ZTE-custom init keyword not available in AOSP/LineageOS\2"
+    fixed, count = re.subn(pattern, replacement, data)
+    if count != 1:
+        raise ValueError("Expected exactly one standalone stock concat_props_zte command")
+    path.write_bytes(fixed)
+
+
 blob_fixups: blob_fixups_user_type = {
+    'vendor/etc/init/hw/init.vendor.rc': blob_fixup()
+        .call(disable_stock_concat_props_zte, need_tmp_dir=False),
     # libspukeymint and friends were built against android.hardware.security.
     # sharedsecret-V2-ndk, but AOSP source has the interface frozen at V1
     # (`versions: ["1"], frozen: true` in hardware/interfaces/security/

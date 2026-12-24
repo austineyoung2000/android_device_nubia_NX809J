@@ -246,16 +246,56 @@ patch.write_text(updated)
 print("Prepared probe-only stock HIDL metadata:", patch, flush=True)
 PY
 
+# Preserve existing RR production behavior for the OEM-only init builtin.
+# The normal RR init parser lacks concat_props_zte; the production vendor
+# source already comments out this standalone command. Stage the exact
+# one-line fix (including CRLF/LF preservation) without editing the candidate.
+INIT_REL="vendor/etc/init/hw/init.vendor.rc"
+INIT_TARGET="$MOUNTPOINT/proprietary/$INIT_REL"
+INIT_PATCH=$(mktemp "$WORK/init-vendor-probe.XXXXXXXX.rc")
+python3 - "$WORK" "$INIT_REL" "$INIT_PATCH" <<'PY'
+import hashlib, json, re, sys
+from pathlib import Path
+
+work, rel, patch = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
+report = json.loads((work / "inventory.json").read_text())
+raw = (Path(report["raw_dump_path"]) / rel).read_bytes()
+candidate = (work / "source-root/vendor/nubia/NX809J/proprietary" / rel).read_bytes()
+digest = lambda b: hashlib.sha256(b).hexdigest()
+entry = report["present"][rel]
+if entry["source"] != rel or entry["sha256"] != digest(raw):
+    sys.exit("Stock init.vendor.rc differs from verified extraction receipt")
+if report["generated_blob_sha256"][rel] != digest(candidate):
+    sys.exit("Candidate init.vendor.rc differs from generation receipt")
+pattern = rb"(?m)^([ \t]*)concat_props_zte([ \t]*)(?=\r?$)"
+replacement = rb"\1# concat_props_zte  # Disabled: ZTE-custom init keyword not available in AOSP/LineageOS\2"
+fixed, count = re.subn(pattern, replacement, raw)
+if count != 1:
+    sys.exit("Expected exactly one standalone stock concat_props_zte command; review")
+if candidate not in (raw, fixed):
+    sys.exit("Candidate init.vendor.rc has unexpected changes; review")
+patch.write_bytes(fixed)
+receipt = {
+    "path": rel, "stock_sha256": digest(raw), "candidate_sha256": digest(candidate),
+    "patched_sha256": digest(fixed), "changed_commands": count,
+    "policy": "Existing RR production vendor: disable unavailable standalone concat_props_zte builtin",
+}
+Path(str(patch) + ".json").write_text(json.dumps(receipt, indent=2) + "\n")
+print("Verified stock init input; applied one-line production-compatible fix:", patch, flush=True)
+print("Stock init fixup receipt:", str(patch) + ".json", flush=True)
+PY
+
 command -v sudo >/dev/null
 command -v unshare >/dev/null
 echo "Building target $TARGET with isolated output: $OUT"
 echo "The existing vendor directory and legacy GPU JNI provider are only overlaid within a private mount namespace."
-sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" "$HEADER_BP" "$HEADER_PATCH" "$DEVICE_BP" "$DEVICE_PATCH" <<'ROOT'
+sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" "$HEADER_BP" "$HEADER_PATCH" "$DEVICE_BP" "$DEVICE_PATCH" "$INIT_TARGET" "$INIT_PATCH" <<'ROOT'
 set -euo pipefail
-src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10} header_bp=${11} header_patch=${12} device_bp=${13} device_patch=${14}
+src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10} header_bp=${11} header_patch=${12} device_bp=${13} device_patch=${14} init_target=${15} init_patch=${16}
 mount --bind "$candidate" "$mountpoint"
 mount -o remount,bind,ro "$mountpoint"
 cleanup() {
+    umount "$init_target" || true
     umount "$device_bp" || true
     umount "$header_bp" || true
     if [[ -n "$empty" ]]; then umount "$legacy" || true; fi
@@ -268,6 +308,9 @@ echo "NX809J standard kernel header genrule overlay active inside probe only."
 mount --bind "$device_patch" "$device_bp"
 mount -o remount,bind,ro "$device_bp"
 echo "NX809J stock HIDL metadata active inside probe only."
+mount --bind "$init_patch" "$init_target"
+mount -o remount,bind,ro "$init_target"
+echo "NX809J init vendor RC compatibility overlay active inside probe only."
 if [[ -n "$empty" ]]; then
     mount --bind "$empty" "$legacy"
     mount -o remount,bind,ro "$legacy"
@@ -286,6 +329,8 @@ m "$2"
 ' _ "$src" "$target"
 ROOT
 if [[ "$TARGET" == vendorimage ]]; then
+    cmp "$INIT_PATCH" "$SRC/$OUT/target/product/NX809J/$INIT_REL"
+    echo "Installed init.vendor.rc matches verified production-compatible fix."
     HEADER_OUT="$SRC/$OUT/soong/.intermediates/vendor/rr/build/soong/generated_kernel_includes/gen"
     for dest in asm/signal.h asm-generic/signal.h linux/eventpoll.h; do
         cmp "$HEADER_PATCH/nx809j-probe-headers/usr/include/$dest" "$HEADER_OUT/usr/include/$dest"

@@ -413,6 +413,21 @@ def main():
     report["generated_blob_sha256"] = {
         str(p): sha(staged_vendor / "proprietary" / p) for p in sorted(blobs)
     }
+    # Explicitly prove the OEM init command fix is the only byte change.
+    init_path = "vendor/etc/init/hw/init.vendor.rc"
+    original_rc = (dump / init_path).read_bytes()
+    fixed_rc = (staged_vendor / "proprietary" / init_path).read_bytes()
+    pattern = rb"(?m)^([ \t]*)concat_props_zte([ \t]*)(?=\r?$)"
+    replacement = rb"\1# concat_props_zte  # Disabled: ZTE-custom init keyword not available in AOSP/LineageOS\2"
+    expected_rc, count = re.subn(pattern, replacement, original_rc)
+    require(count == 1 and fixed_rc == expected_rc,
+            "Unexpected concat_props_zte fixup; review raw and generated init.vendor.rc")
+    report["stock_init_fixups"] = {
+        init_path: {"stock_sha256": sha(dump / init_path),
+                    "patched_sha256": sha(staged_vendor / "proprietary" / init_path),
+                    "changed_commands": count,
+                    "policy": "Existing RR production omission of unavailable ZTE builtin"}
+    }
     dump_json(out / "inventory.json", report)
     print("Preserved production build selections:", report["preserved_build_selections"])
     print("Source-owned interfaces (stock comparison receipts):", source_interfaces)

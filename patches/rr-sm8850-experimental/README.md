@@ -1,4 +1,4 @@
-# NX809J native RR SM8850 V5
+# Resurrected Remix 17 — NX809J native SM8850 V5 integration
 
 **The V5 display baseline was built and successfully tested on the physical RedMagic 11 Pro.** Integration into the normal RR build/UPDATE pipeline is new and must be tested with the next full build. This is not an all-source vendor conversion.
 
@@ -12,7 +12,7 @@ Preserve the original authorship and the ZTE compatibility patches in the hardwa
 
 ## Build and UPDATE
 
-1. Sync this device branch and update the existing NX809J local manifest using the checked-in manifest (or run `python3 device/nubia/NX809J/patches/rr-sm8850-experimental/install-v5-manifest.py .repo/local_manifests/zz-nx809j-rr17.xml` from the source root). The helper saves a backup outside the XML glob and preserves unrelated entries. Never load both NX809J manifests.
+1. Sync this device branch and update the existing RR NX809J local manifest using [the canonical manifest](../../manifest/nx809j-rr17.xml) (the `manifest/nx809j.xml` compatibility alias is identical), or run `python3 device/nubia/NX809J/patches/rr-sm8850-experimental/install-v5-manifest.py .repo/local_manifests/zz-nx809j-rr17.xml` from the source root. The helper saves a backup outside the XML glob and preserves unrelated entries. Never load both NX809J manifests.
 2. Sync the device, kernel, vendor and both SM8750/SM8850 display project groups; do not force-sync away local work. Run `bash device/nubia/NX809J/patches/rr-sm8850-experimental/check-native-build.sh`.
 3. Install the matching updated `nx809j` and `nx809j-ota` from the maintainer's build-script repository. Run `nx809j` normally. The build requests the source modules in vendor's native-display-v5.mk and the OTA host tools. The new OTA entrypoint auto-detects V5, and the build helper explicitly requires V5 UPDATE.
 4. The host builder stages the normal RR system/product/system_ext and original donor vendor/ODM/DLKM. The device's native-display-v5.py verifies the vendor contract, checks the exact SHA256 of all eight compiled SM8850 outputs and the matching installed VENDOR entries from target-files. It reconstructs a temporary copy of the pinned stock-derived Android 16 vendor from those source outputs. It preserves Android metadata, compares every filesystem entry (except recorded symlink mode normalization to 0777), and verifies all other files/partition hashes. Only reconstruction uses sudo; signing stays under the normal build account.
@@ -21,3 +21,5 @@ Preserve the original authorship and the ZTE compatibility patches in the hardwa
 The exact V5 binary hashes intentionally stop the build-to-OTA pipeline if an upstream/toolchain change alters the display binaries. Re-audit/retest before updating that contract. A passing preflight or compiled module is not sufficient evidence of a working phone display. Do not replace the entire vendor partition with a raw source-built vendor.img.
 
 Runtime retains the donor allocator, mapper, SnapAlloc, demura, proprietary SDM extension, ZTE interfaces and the rest of the stock-derived A16 vendor. Donor ODM, DLKM, static boot chain, and vbmeta bytes remain unchanged; this does not restore AVB integrity for the modified vendor. CLEAN and EDL V5 packages are not part of this validated UPDATE path.
+
+The initial patch-series publication script is historical. Do not rerun it: the V5 revisions are already pinned and published in the RR-based forks.

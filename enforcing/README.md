@@ -1,5 +1,7 @@
 # NX809J native SELinux enforcing — VALIDATED 2026-06-24
 
+> **Historical / not the RR V5 build procedure:** Historical SELinux policy bring-up notes for an earlier port. The RR V5 hybrid UPDATE retains the existing donor policy; the old reconstruction commands below are not part of RR V5. Validate runtime policy state separately. See the [RR README](../README.md).
+
 ## What this is
 Native SELinux enforcing baked into the **vendor.img** (no KSU module). The device
 otherwise boots permissive (`androidboot.selinux=permissive`, BoardConfig); these rules

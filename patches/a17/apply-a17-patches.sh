@@ -1,7 +1,7 @@
 #!/bin/bash
-# EvolutionX 12.5 (cnb / Android 17) tree: re-apply the few NX809J fixes that live in
-# shared repos we did NOT fork (everything else is a fork pinned by manifest/nx809j.xml).
-# Run after every `repo sync`. Idempotent: already-applied patches are skipped.
+# Resurrected Remix 17 (Android 17): restore NX809J fixes in shared RR repos.
+# Native SM8850 display changes are already pinned by manifest/nx809j-rr17.xml.
+# Run after repo sync; review errors. Already-applied patches are skipped.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TOP="$(cd "$HERE/../../../../.." && pwd)"   # source root

@@ -1,5 +1,7 @@
 # Display source-build patches (native-enforcing vendor.img)
 
+> **Historical / not the RR V5 build procedure:** Historical built-vendor experiment. The files and commands below are not the RR V5 process. Do not copy these files into native SM8850 or SM8750 for RR. See the [native RR SM8850 V5 integration](../rr-sm8850-experimental/README.md).
+
 hardware/qcom-caf/sm8750/display is NOT a git repo in this tree, so these edits
 are saved here (device tree IS git) to survive a repo sync. Re-apply if lost.
 

@@ -1,7 +1,6 @@
 # GrapheneOS PDF Viewer prebuilt
 
-Ships in place of LineageOS Camelot (dropped via `TARGET_EXCLUDES_CAMELOT := true` in
-`evolution_NX809J.mk`; see vendor/lineage `config/common_mobile_full.mk`).
+Originally introduced as an alternative to LineageOS Camelot on an earlier port. This note documents the prebuilt's provenance; it does not imply that the RR 17 product ships or selects this APK.
 
 | file | source | sha256 |
 |---|---|---|

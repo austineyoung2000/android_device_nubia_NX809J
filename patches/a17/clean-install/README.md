@@ -1,5 +1,7 @@
 # NX809J RR 17 clean sideload prototype
 
+> **Historical / not the RR V5 build procedure:** This is a separate CLEAN recovery prototype retained for development history. The RR native SM8850 V5 builder intentionally rejects CLEAN and BOTH modes. Do not use this procedure to move from stock or another ROM to V5; an end-to-end clean installation has not been validated. See the [V5 integration notes](../../rr-sm8850-experimental/README.md).
+
 Build and review only. No device has run this clean path. This directory contains the recovery and sideload patches. The matching host command is in [scripts-for-backup](https://github.com/austineyoung2000/scripts-for-backup/blob/main/Austin/RedMagic/nx809j-ota). It contains no images, signing keys, firmware or USB commands.
 
 ## Updating an existing CLEAN checkout

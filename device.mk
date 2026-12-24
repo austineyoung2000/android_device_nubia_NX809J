@@ -44,8 +44,8 @@ PRODUCT_PACKAGES += \
     fs_config_files
 
 # Desktop "app handle" toggle: mutable /product/overlay RRO (config=true). Build defaults to hidden
-# (device framework-res overlay sets config_canInternalDisplayHostDesktops=false); the Evolver
-# "Show app handle" switch (Settings > Evolution X > Miscellaneous) enables this overlay to reveal it.
+# (device framework-res overlay sets config_canInternalDisplayHostDesktops=false). The mutable
+# overlay can be enabled by a compatible ROM setting; RR UI exposure must be verified separately.
 PRODUCT_PACKAGES += \
     ShowAppHandleOverlay
 

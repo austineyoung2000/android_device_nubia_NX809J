@@ -1,5 +1,7 @@
 # Native SELinux Enforcing build (super_v20) — what changed vs the XDA release
 
+> **Historical / not the RR V5 build procedure:** Historical Android 16 policy experiment. These image-specific results are not proof of RR V5 policy or boot state. Do not apply old vendor or boot image changes to the RR V5 update. See the [RR README](../README.md).
+
 ## Does it change the XDA flash method?
 **NO.** super_v20 is identical to the released ROM EXCEPT the vendor partition's SELinux
 policy. It flashes via the exact same procedure (flash_lineage.sh: boot chain + LOS

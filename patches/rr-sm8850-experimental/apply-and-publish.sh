@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Historical initial RR SM8850 port publication helper; not the V5 integration.
+# Do not rerun for V5. Current core/HAL revisions are already pinned in the RR manifest.
 # Prepare the standalone display forks without touching an Android source checkout.
 # Default: apply and inspect only. --publish: fast-forward experimental branches.
 set -euo pipefail

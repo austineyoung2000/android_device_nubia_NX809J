@@ -50,7 +50,7 @@ ifeq ($(NX809J_SHIP_AA),true)
 $(call inherit-product, device/nubia/NX809J/android_auto.mk)
 endif
 
-# Power-off alarm client (see evolution_NX809J.mk for the background)
+# Power-off alarm client for NX809J.
 PRODUCT_PACKAGES += \
     PowerOffAlarm
 PRODUCT_COPY_FILES += \

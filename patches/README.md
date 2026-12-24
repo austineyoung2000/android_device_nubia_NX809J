@@ -1,47 +1,19 @@
-# NX809J out-of-tree patches
+# Resurrected Remix 17 — NX809J patch sets
 
-> **Android 17 / EvolutionX cnb (branch `nx809j-evo12`): use `a17/` only.**
-> `bash patches/a17/apply-a17-patches.sh` applies the seven one-commit fixes that live in repos
-> we did not fork (build/make signing, device/qcom/sepolicy, sepolicy_vndr/sm8750,
-> hardware/qcom-caf/common, Glimpse, SecureElement, modules/Nfc). Everything else NX809J
-> touches is an IronShing fork pinned by `manifest/nx809j.xml`. The directories below
-> (`frameworks_base/`, `vendor_lineage/`, `display_sm8850/`, `apply-patches.sh`, ...) are the
-> **LineageOS 23.2 / Android 16** set and will not apply to the cnb forks.
+## Active on this branch
 
+- [`a17/`](a17/): shared Android 17 compatibility fixes for RR. Run `bash device/nubia/NX809J/patches/a17/apply-a17-patches.sh` after syncing; inspect all failures before building. Six patch commits target device/qcom/sepolicy, Glimpse, FaceUnlock, SecureElement and NFC, followed by the OTA guard. The old SM8750 alias and platform-family fixes are deliberately skipped because RR already supports canoe / SM8850 in its native namespace.
+- [`rr-sm8850-experimental/`](rr-sm8850-experimental/README.md): the native SM8850 V5 display integration. The manifest already pins the reviewed RR-based core/HAL and RR interface revisions. The preflight, vendor module contract and OTA overlay are the supported V5 path; the original publication helper and initial patch series are retained for provenance only.
 
-Fixes that live in **shared LineageOS/AOSP repos we do not fork**, kept here as patches
-so they survive a `repo sync` (the device tree is forked, so this dir always persists).
+From the RR source root:
 
-| Repo | Branch (if present) | Patch | What |
-|------|--------------------|-------|------|
-| `frameworks/base` | `nx809j` | `frameworks_base/0001` | BatteryService → `CHARGING_POLICY_ADAPTIVE_LONGLIFE` when plugged-but-discharging (charge-limit defend glyph / no false bolt) |
-| `frameworks/base` | `nx809j` | `frameworks_base/0002` | Kotlin/Soong build-compat fixes for LOS-23.2/Android-16 (**tree won't compile without these**) |
-| `vendor/lineage` | `nx809j` | `vendor_lineage/0001` | prebuilt-kernel var defaults, disable CUSTOM_LOCALES, drop Twelve |
-| `packages/apps/CarrierConfig` | `nx809j-volte-41902` | `packages_apps_CarrierConfig/0001` | VoLTE enable for Zain KW (41902) |
-
-## Restore after a repo sync
+```bash
+bash device/nubia/NX809J/patches/rr-sm8850-experimental/check-native-build.sh
+bash device/nubia/NX809J/patches/a17/apply-a17-patches.sh
 ```
-bash device/nubia/NX809J/patches/apply-patches.sh
-```
-Idempotent — already-applied patches are skipped.
 
-## Optional: forks instead of patches (nicer, needs GitHub)
-Fork each repo to IronShing, push the branch above, and add to
-`.repo/local_manifests/nx809j.xml`:
-```xml
-<remove-project name="LineageOS/android_frameworks_base" />
-<project name="IronShing/android_frameworks_base"
-         path="frameworks/base" remote="github" revision="lineage-23.2" />
+Do not reapply already-integrated hardware patches or replace RR frameworks wholesale with historical Evolution X forks. The RR local manifest is [here](../manifest/nx809j-rr17.xml).
 
-<remove-project name="platform/packages/apps/CarrierConfig" />
-<project name="IronShing/android_packages_apps_CarrierConfig"
-         path="packages/apps/CarrierConfig" remote="github" revision="lineage-23.2" />
+## Historical material — not for this RR build
 
-<remove-project name="LineageOS/android_vendor_lineage" />
-<project name="IronShing/android_vendor_lineage"
-         path="vendor/lineage" remote="github" revision="lineage-23.2" />
-```
-Regenerate patches after changing the branches:
-```
-git -C frameworks/base format-patch -o device/nubia/NX809J/patches/frameworks_base <base>..nx809j
-```
+The older LineageOS 23.2 / Android 16 patch sets and early source-display experiments remain as port history. In particular, `apply-patches.sh`, `frameworks_base/`, `vendor_lineage/`, `packages_apps_CarrierConfig/`, `display_sm8850/`, and `display-source-build/` are not the current RR V5 integration procedure. Do not apply them to this branch to build or package an update. The [original historical patch guide](https://github.com/austineyoung2000/android_device_nubia_NX809J/blob/68da55f1bf7ce1c0efd16fedd729542d0395bb26/patches/README.md) is retained in Git history.

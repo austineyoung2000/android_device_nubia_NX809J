@@ -1,5 +1,7 @@
 # NX809J source display (sm8850) — local_manifest + patches
 
+> **Historical / not the RR V5 build procedure:** This is the original Android 16 / LineageOS source-display experiment that mapped SM8850 repositories to SM8750 paths. It is **historical** and must not be applied to RR V5. See the [native RR SM8850 V5 integration](../rr-sm8850-experimental/README.md).
+
 The NX809J (SM8850 / canoe) uses a **source-built QTI display HAL** (composer /
 allocator / demura / SDM core) instead of the stock prebuilt display blobs.
 

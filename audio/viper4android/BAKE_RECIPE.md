@@ -1,5 +1,7 @@
 # ViPER4Android — ROM bake recipe (replaces the KSU module)
 
+> **Historical donor-bake recipe:** Do not combine these manual vendor edits with the RR V5 UPDATE pipeline. The V5 contract preserves its pinned donor except for the eight audited display files. Any additional vendor modifications require separate validation.
+
 Staged in this dir: `app/ViPER4Android.apk` (the +10dB-Output-Gain rebuild), `blobs/libv4a_aidl.so`
 (AIDL driver), `config/v4a_effect.xml` (the effect declaration), `viper4android.rc` (shm dir),
 `sepolicy/viper4android.te` (reference only — NOT wired; the live rules are the vendor CIL append, below).

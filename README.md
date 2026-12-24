@@ -1,112 +1,139 @@
-# EvolutionX 12 (Android 17) / LineageOS device tree — ZTE Nubia RedMagic 11 Pro (NX809J / `qwjujube`)
+# Resurrected Remix 17 — RedMagic 11 Pro (NX809J)
 
-> **This branch (`nx809j-evo12`) is the Android 17 tree** behind the EvolutionX 12.x builds in the
-> XDA thread. Everything below the A17 section is the original LineageOS 23.2 (Android 16) write-up,
-> kept for the port history; its manifest/patch instructions live on the `nx809j-sourcedisplay` branch.
+Device tree for **Resurrected Remix (RR) 17 / Android 17** on the REDMAGIC 11 Pro, maintained by **Austin Young (EliteDarkKaiser)**.
 
-## Android 17 (EvolutionX cnb) — how to build
+This branch, `nx809j-rr17-display-exp`, integrates the **native SM8850 V5 display stack** into RR. It replaces the previous SM8850-at-SM8750 display arrangement with RR-based native SM8850 repositories while preserving compatibility with the stock-derived Android 16 vendor.
 
-```
-repo init -u https://github.com/Evolution-X/manifest -b cnb --git-lfs
+## Device and build information
+
+| | |
+|---|---|
+| Device | REDMAGIC 11 Pro (ZTE Nubia NX809J) |
+| Board platform | `canoe` |
+| SoC | Qualcomm Snapdragon 8 Elite Gen 5 (SM8850) |
+| Display | 1216 × 2688; 60/90/120/144 Hz physical modes reported by the working RR baseline |
+| ROM | Resurrected Remix 17 (Android 17) |
+| Vendor baseline | Stock-derived REDMAGIC OS Android 16 |
+| RR manifest branch | `rr-17.0` |
+| Device product / release / variant | `lineage_NX809J` / `cp2a` / `userdebug` |
+| Device tree branch | `nx809j-rr17-display-exp` |
+| Maintainer | EliteDarkKaiser |
+
+## Native SM8850 display V5
+
+The previous display arrangement placed older SM8850 trees under SM8750 paths. This branch uses RR's native SM8850 layout instead, retaining RR's genuine SM8750 projects for other devices.
+
+| Component | Source | Pinned revision |
+|---|---|---|
+| Device tree | [Austin's NX809J tree](https://github.com/austineyoung2000/android_device_nubia_NX809J/tree/nx809j-rr17-display-exp) | `nx809j-rr17-display-exp` |
+| Vendor tree | [Austin's NX809J vendor](https://github.com/austineyoung2000/android_vendor_nubia_NX809J/tree/nx809j-rr17-display-exp) | `d5f6a68b434f3bf5bb44ce472045091c3197d724` |
+| Prebuilt kernel and UAPI | [IronShing NX809J kernel](https://github.com/IronShing/android_kernel_nubia_NX809J/tree/lineage-23) | `lineage-23` |
+| Display core | [RR-based SM8850 core](https://github.com/austineyoung2000/hardware_qcom-caf_sm8850_display_core/tree/rr-17.0-nx809j-zte-exp) | `cd41ca0ccf7e562901193bcd2adaadfa43fb8e50` |
+| Display HAL | [RR-based SM8850 HAL](https://github.com/austineyoung2000/hardware_qcom-caf_sm8850_display_hal/tree/rr-17.0-nx809j-zte-exp) | `5d4394810ea68c75cbe29b29f8f79b80f036e87a` |
+| Display interface | [LineageOS display-intf](https://github.com/LineageOS/android_vendor_qcom_opensource_display-intf) | `70a4f1221f36758cb22595470571fcee5b976561` |
+
+The display repositories are checked out at `hardware/qcom-caf/sm8850/display/{core,hal,intf}`. The NX809J-only Soong gate selects the compatibility path.
+
+Eight source-built files are integrated into the hybrid vendor during UPDATE packaging:
+
+- `libsdmcore.so`, `libsdmclient.so`, `libsdmdal.so`, `libsdmutils.so`
+- `libdrmutils.so`, `libsdedrm.so`, `libgpu_tonemapper.so`
+- `vendor.qti.hardware.display.composer-service`
+
+The remaining donor vendor files—including the allocator, mapper, SnapAlloc, ZTE interfaces, demura components and proprietary SDM extension—are retained. ODM, DLKM and the donor boot chain are preserved by the hybrid packaging process. This is **not** a full source-built vendor or kernel conversion.
+
+**Validation:** V5 was built and the display worked on physical NX809J hardware, including normal UI navigation. The integrated full RR rebuild and its automatically packaged UPDATE still require end-to-end testing. See the [V5 integration notes](patches/rr-sm8850-experimental/README.md) and [validation checklist](SOAK_CHECKLIST.md). No blanket feature or stability guarantee is implied.
+
+## Build from source
+
+### Initialize a new RR checkout
+
+Use the official RR base; do not initialize Evolution X or import old framework forks from the inherited device tree.
+
+```bash
+mkdir -p ~/android/ressurected
+cd ~/android/ressurected
+
+repo init -u https://github.com/ResurrectedRemixOS/manifest -b rr-17.0 --git-lfs --depth=1
 mkdir -p .repo/local_manifests
-curl -Lo .repo/local_manifests/nx809j.xml \
-  https://raw.githubusercontent.com/IronShing/android_device_nubia_NX809J/nx809j-evo12/manifest/nx809j.xml
-repo sync -j8
-bash device/nubia/NX809J/patches/a17/apply-a17-patches.sh    # 8 small fixes in un-forked repos
+curl -fL \
+  https://raw.githubusercontent.com/austineyoung2000/android_device_nubia_NX809J/nx809j-rr17-display-exp/manifest/nx809j-rr17.xml \
+  -o .repo/local_manifests/zz-nx809j-rr17.xml
+repo sync -c -j8 --fail-fast
+```
+
+[`manifest/nx809j-rr17.xml`](manifest/nx809j-rr17.xml) is the RR local manifest. [`manifest/nx809j.xml`](manifest/nx809j.xml) is an identical compatibility alias. **Install only one**. These manifests manage the device, kernel, vendor and native display projects; RR's normal platform repositories and any separately maintained RR test-branch changes remain independent.
+
+### Update an existing RR display checkout
+
+Preserve unrelated local manifest entries and local commits. The manifest migration helper backs up the existing file.
+
+```bash
+cd ~/android/ressurected
+repo sync -c -j1 device/nubia/NX809J
+
+python3 device/nubia/NX809J/patches/rr-sm8850-experimental/install-v5-manifest.py \
+  .repo/local_manifests/zz-nx809j-rr17.xml
+
+repo sync -c -j4 --fail-fast \
+  device/nubia/NX809J device/nubia/NX809J-kernel vendor/nubia/NX809J \
+  hardware/qcom-caf/sm8750/display/{core,hal,intf} \
+  hardware/qcom-caf/sm8850/display/{core,hal,intf}
+```
+
+If the local manifest has a different filename, pass that file to the helper instead. Older SM8750 alias overrides require explicit review; do not force-sync over uncommitted work. Do not load multiple NX809J overlays.
+
+### Compile and verify
+
+Install the pinned APK prerequisites listed in [microg/prebuilt/README.md](microg/prebuilt/README.md) if they are absent. The current RR product uses full GMS; the tree still checks those prebuilts at product configuration.
+
+```bash
+bash device/nubia/NX809J/patches/rr-sm8850-experimental/check-native-build.sh
+bash device/nubia/NX809J/patches/a17/apply-a17-patches.sh
 source build/envsetup.sh
-lunch evolution_NX809J-cp2a-userdebug      # cp2a — bp4a fails soong (non-deterministic module_sdk errors)
-export LINEAGE_BUILD=NX809J                # AFTER lunch (lunch clears it)
-m -j6 systemimage systemextimage productimage odmimage   # or a full `m`; -j6 — this tree OOMs at -j12 on 48 GB
+lunch lineage_NX809J cp2a userdebug
+export LINEAGE_BUILD=NX809J
+m nothing
+m target-files-package
 ```
 
-- `manifest/nx809j.xml` pins **every** repo that carries NX809J changes as an IronShing fork
-  (display core/hal/intf, frameworks/base, av, native, opt/telephony, Settings, GameSpace,
-  lineage-sdk, vendor/extras, vendor/lineage, hardware/lineage/interfaces, CarrierConfig,
-  Launcher3, Dialer, LatinIME). Branch `nx809j-evo125` = rebased on EvolutionX 12.5;
-  the `nx809j-evo123*` / `nx809j-evo12*` branches are older bases. The old
-  `patches/{frameworks_base,vendor_lineage,display_sm8850,...}` + `apply-patches.sh` are the
-  **A16/LOS 23.2** set and are not used here — only `patches/a17/`.
-- Display: the sm8850 display source (petalFTW's lineage-24.0 snapshot + the NX809J commits) is
-  pulled to the `hardware/qcom-caf/sm8750/display/*` path; LOS's sm8750 display stops at
-  composer3-V3 and the stock NX809J blobs need V4.
-- Variants: `NX809J_MINIMAL=true` (Minimal, GApps core), `NX809J_MICROG=true`, default = FullGApps
-  (see `evolution_NX809J.mk`; Android Auto only in Full, `NX809J_SHIP_AA`).
-- Super/EDL packaging is the same as on A16: tree-built system/system_ext/product/odm + the
-  kit's vendor_a / vendor_dlkm_a / system_dlkm_a, `lpmake` (19 GB virtual A/B, 3 metadata
-  slots), flashed over EDL with `qdl` — see the "Source" section of the XDA thread's OP and
-  the kit's `update_edl.sh`. Signing: `patches/a17/build_make` is required or
-  `sign_target_files_apks` dies with a TypeError on the zipped input.
-- Credits for the A17 work are at the bottom (Credits).
+The A17 patcher restores the remaining shared-repository fixes; review its output and stop on failures. It does not reapply the historical SM8750 alias/platform-family patches. See [patches/README.md](patches/README.md). Building target files is a source/build check, **not** a validated flashable update by itself.
 
----
+### Maintainer release packaging
 
-# LineageOS 23.2 device tree — ZTE Nubia RedMagic 11 Pro (NX809J / `canoe`)
+The normal RR `nx809j` and `nx809j-ota` host helpers are maintained in the maintainer's separate [private build scripts repository](https://github.com/austineyoung2000/scripts-for-backup/tree/main/Austin/RedMagic). The integrated builder requires the original donor kit, RR signing keys, pinned prerequisites and supported host tools. These are not distributed by this device tree.
 
-A **device-specific** LineageOS 23.2 (Android 16 / SDK 36) port for the RedMagic 11 Pro
-(Snapdragon 8 Elite Gen 5 / SM8850). This is a real device port — **not a GSI overlay**:
-`system`, `system_ext`, `product`, and `odm` are all built from this tree and report
-`lineage_NX809J`.
+With the matching helpers and donor installed, run:
 
-## Status
-**First known device-specific LineageOS boot on this device** (`sys.boot_completed=1`, ~33 s
-to home screen). Public efforts before this had only booted GSIs. Functional after first boot:
-display (60–144 Hz, HDR10/HLG), GPU, Wi-Fi, Bluetooth, NFC, camera HAL, sensors, audio, GPS,
-RIL. Work in progress: fingerprint (under-display Goodix udfps HAL), advanced haptics, fan/RGB
-controls, SELinux enforcing. Current images are a **debug boot** (permissive SELinux via
-vendor_boot cmdline) — see "Hardening TODO".
-
-## Approach
-The from-source kernel is **unbuildable** (ZTE shipped incomplete GPLv2 sources — missing
-`canoe.fragment`, drivers). So this port **rides the stock GKI kernel + DTB** (prebuilt) and
-builds only the LineageOS userspace, paired with the **stock vendor** partition.
-
-Two things are essential and non-obvious:
-1. **Build at the `bp4a` release config, not `bp2a`.** Both yield SDK 36, but `bp4a` is
-   LineageOS's release config (carries the correct app aconfig flag values). `bp2a` leaves
-   LineageOS-app flags at AOSP defaults, which breaks Trebuchet (recents/back-gesture crash)
-   and the status-bar clock, among others.
-2. **Force a runtime SELinux compile.** Framework (LineageOS) + vendor (stock) are built
-   separately, so a precompiled `odm` sepolicy can never match. Strip
-   `odm/etc/selinux/precompiled_sepolicy` (+ its `.sha256`) so `init` runtime-compiles the
-   present CIL (which includes the stock vendor's ~30 Nubia property types).
-
-## Build
+```bash
+cd ~/android/ressurected
+nx809j
 ```
-# repo sync with the local manifest (device + prebuilt kernel + vendor):
-#   .repo/local_manifests/nx809j.xml  (see the IronShing/NX809J meta repo)
-source build/envsetup.sh
-lunch lineage_NX809J-bp4a-userdebug        # bp4a — NOT bp2a
-m -j<N> systemimage systemextimage productimage odmimage
+
+The V5 pipeline verifies the actual native Soong binaries and the installed target-files entries against the vendor contract, reconstructs the donor vendor while preserving metadata, runs VINTF checks, and signs/verifies a full A/B UPDATE. Output:
+
+```text
+ResurrectedRemix-17-NX809J-*-NATIVE-SM8850-V5-UPDATE.zip
 ```
-Then assemble a device `super` from the built framework images + the **stock BP2A vendor /
-vendor_dlkm / system_dlkm**, with the `odm` precompiled sepolicy stripped (above), and flash it
-alongside the stock boot chain.
 
-## The walls (how it got to boot)
-- **Wall 1 — qseecom CMA:** memory reservation; fixed in the prebuilt DTB.
-- **Wall 3 — system-as-root:** `/system` must carry the root mount-point layout; produced by a
-  proper source build (no patch needed once built correctly).
-- **Wall 9a — sepolicy compile:** use the fresh LineageOS `system_ext` (the stock one's
-  `vendor_voiceui_app` type failed to resolve).
-- **Walls 9b/10 — property area / runtime sepolicy:** strip the `odm` precompiled policy so
-  `init` runtime-compiles with the stock vendor's property types (otherwise
-  `Failed to initialize property area`).
-- **Wall 11 — `/data` read-only:** wipe `/data` + `/metadata` (the device ships CN encryption);
-  LineageOS sets up fresh FBE on first boot.
-- **Wall 12 — `com.android.bt` APEX:** declared `min_sdk 36` vs an SDK-35 platform. Fixed
-  properly by building the platform at SDK 36.
-- **Wall 13 — stock-vendor SDK-36 APEXes:** `com.android.hardware.cas` etc. are vendor-signed
-  SDK-36 APEXes that cannot be rebuilt. Fixed by aligning the **platform to SDK 36 (bp4a)** so
-  it accepts them — framework ≥ vendor (correct Treble), instead of the backwards
-  SDK-35-framework-on-SDK-36-vendor we started with.
+A SHA-256 sidecar, partition report and display reconstruction receipt accompany the ZIP. The pipeline stops if the display binary hashes or donor baseline change. Re-audit and test new outputs before changing the contract. The intermediate EDL kit is a donor/recovery staging kit, not a V5 EDL release. The V5 path supports UPDATE only; CLEAN, stock-to-RR migration and a raw source-built vendor image are not validated V5 paths.
 
-## Hardening TODO (current boot is debug)
-Permissive SELinux (via `vendor_boot` cmdline), `flags=3` vbmeta, debuggable/adb-open. To go
-production: collect the full `avc` denial set and move to enforcing (e.g. ensure `odm` files are
-properly labeled, not `unlabeled`); proper vbmeta; validate the udfps fingerprint, haptics,
-camera, and thermal HALs.
+## Installation and development
+
+- [RR V5 installation scope](release-docs/INSTALL.md)
+- [Display integration and reproducibility](patches/rr-sm8850-experimental/README.md)
+- [A17 patches and historical patch sets](patches/README.md)
+- [Testing checklist](SOAK_CHECKLIST.md)
+- [Development roadmap](ROADMAP.md)
+
+The stock **REDMAGIC OS 11.0.18 GB** baseline and the appropriate unlocked/Orange State setup are required before the supported RR initial installation path. Use the current RR installation guide and a verified backup for your exact release; do not use the old LineageOS or Evolution X installation commands from earlier port history. Donor vbmeta bytes are retained; do not relock the bootloader on this modified hybrid.
 
 ## Credits
-Bring-up by IronShing. Stock kernel/vendor from ZTE/Nubia firmware (BP2A.250605, REDMAGICOS 11).
-Shoulder-trigger merged-touch engine (`triggermap/trigger_map.c`) ported from Austin Young's
-[Redmagic-Trigger-Bridge](https://github.com/austineyoung2000/Redmagic-Trigger-Bridge) (GPL-3.0).
+
+- **Austin Young (EliteDarkKaiser)** — Resurrected Remix NX809J maintenance, native RR SM8850 V5 integration, build and update tooling, and RedMagic Trigger Bridge development.
+- **IronShing** — original NX809J device bring-up, Android 17 porting, device-specific fixes and prebuilt kernel integration.
+- **EvoX12 Spike**, **petalFTW**, the **LineageOS** and Qualcomm display contributors — original display/UAPI compatibility work and upstream code. Original Git authorship, licenses and patch history are retained.
+- **ResurrectedRemixOS** contributors — RR Android 17 platform.
+- **ZTE/Nubia/REDMAGIC** — original firmware and vendor components; **Coding-BR/WildKernels** — prebuilt kernel work.
+
+The shoulder-trigger merged-touch engine includes work from [RedMagic Trigger Bridge](https://github.com/austineyoung2000/Redmagic-Trigger-Bridge) (GPL-3.0). Historical A16/LOS and Evolution X material remains in Git history and in explicitly marked legacy patch documentation; do not use those manifests or instructions for this branch.

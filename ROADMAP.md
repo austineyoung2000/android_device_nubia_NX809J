@@ -1,40 +1,22 @@
-# NX809J — Post-beta roadmap
+# Resurrected Remix 17 — NX809J development roadmap
 
-Beta ships on the **stock prebuilt GKI kernel** (Google `…ab13761046`, `TARGET_PREBUILT_KERNEL`)
-and **permissive** SELinux — both stable and done. Everything below is a *post-beta*
-enhancement; none of it gates the beta.
+The native SM8850 V5 display baseline has been built and tested on physical RedMagic 11 Pro hardware. Its device/vendor and host-build integration is now committed on the RR display branch. Further items below describe validation or possible future work, not confirmed release features.
 
-## v2 — From-source GKI kernel (KernelSU + SUSFS)
-**The big one.** Replace the stock prebuilt kernel with a from-source GKI build based on
-the Coding-BR `OnePlus_KernelSU_SUSFS` fork (RedMagic 11 Pro / NX809J), built from
-`IronShing/android_kernel_nubia_NX809J`. Owned by adriano / КСНЧИК (kernel-build track).
+## Next validation gates
 
-Unlocks three things the prebuilt kernel can't:
-- **KernelSU** — kernel-level root.
-- **SUSFS** — hides the unlocked bootloader + permissive SELinux + root from app
-  attestation → **Play Integrity passes** → banking apps / Google Pay work. (This makes
-  the permissive-SELinux limitation *moot for integrity* — no need to chase enforcing.)
-- **Screen-off fingerprint** — a source kernel lets us patch the FOD low-power scan
-  arming (the one thing blocking screen-off UDFPS; impossible on a prebuilt kernel).
+- Build RR from the current committed device/vendor and pinned V5 hardware revisions; confirm the standard UPDATE builder selects all eight native display files.
+- Verify the signed hybrid payload and test an update from an existing compatible RR installation, including warm reboot, lock/unlock, idle and display wake.
+- Exercise 60/90/120/144 Hz switching, brightness/HBM, AOD, HDR, GPU composition and the under-display fingerprint interaction.
+- Test telephony, camera (especially under-display front camera), power/audio, sensors and RedMagic gaming hardware against the existing RR baseline.
+- Record real SELinux state and any new persistent denials; do not treat a previous policy experiment as proof for this build.
 
-Prereqs / notes:
-- adriano has **disabled kernel signature verification** so an unsigned kernel can boot.
-- Boots from internal storage / via KernelSU — **install TWRP + keep on-device backups**
-  before testing (fast recovery, as adriano noted).
-- Risk: booting unsigned/custom kernels — always have a verified rollback.
-- Build inputs to diff against the working prebuilt: kernel config + module list captured
-  in `~/android/fwlogs_NX809J.tgz` (`/proc/config.gz` → 06, `/proc/modules` → 07).
+See the [soak checklist](SOAK_CHECKLIST.md) for release evidence.
 
-## Other post-beta items
-- **Screen-off UDFPS** — depends on the v2 kernel (FOD scan arming). See memory
-  fp_screen_off_udfps.
-- **Public-build FP** — current cal is per-unit (single-unit build). A public build needs
-  on-device self-calibration (Goodix no-chart opcode 5634) instead of the shipped cal.
-- **Multi-carrier VoLTE** — CarrierConfig is Zain-KW (41902)-specific; add overlays for
-  other carriers as needed.
-- **IronShing forks** (optional) — the out-of-tree fixes are already durable via
-  `patches/` + `apply-patches.sh`; forking frameworks/base / vendor/lineage / CarrierConfig
-  to IronShing is nicer-but-optional polish (see `patches/README.md`).
-- **SELinux enforcing** — NOT planned: blocked by the stock-vendor denial cascade
-  (unpatchable on a stock-vendor ride). Ships permissive; SUSFS (v2) makes it moot for
-  app integrity. See memory enforcing_charging_hal_blocker.
+## Future investigation
+
+- Review newer RR display source revisions through a fresh ABI and device audit before moving the V5 pins.
+- Investigate additional device-specific hardware compatibility and regressions based on logs and on-device testing.
+- Evaluate a more complete source-built vendor/kernel path separately; the validated UPDATE intentionally keeps the stock-derived A16 vendor and donor boot chain.
+- Clean installation, stock-to-RR migration and V5 EDL packaging require separate end-to-end validation.
+
+Original bring-up and historical kernel/SELinux plans remain in the [previous roadmap](https://github.com/austineyoung2000/android_device_nubia_NX809J/blob/68da55f1bf7ce1c0efd16fedd729542d0395bb26/ROADMAP.md). They are not current RR release commitments.

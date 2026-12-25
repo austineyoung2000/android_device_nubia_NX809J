@@ -18,7 +18,9 @@ def main():
     p.add_argument("--work", type=Path, required=True)
     p.add_argument("--installs", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--expect-bluetooth-collisions", action="store_true")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--expect-bluetooth-collisions", action="store_true")
+    mode.add_argument("--require-retained-providers", action="store_true")
     args = p.parse_args()
     candidate = args.work / "source-root/vendor/nubia/NX809J"
     copies = defaultdict(list)
@@ -34,6 +36,32 @@ def main():
     duplicates = {dst: rules for dst, rules in owners.items() if len(rules) > 1}
     report = {"status": "static-literal-copy-audit", "collisions": collisions,
               "other_soong_duplicates": duplicates}
+    if args.require_retained_providers:
+        mapper = "etc/vintf/manifest/mapper.qti.xml"
+        cne = "app/CneApp/lib/arm64/libvndfwk_detect_jni.qti_vendor.so"
+        expected = set(PROVIDERS) | {mapper, cne}
+        report["retained_provider_rules"] = {path: owners.get(path, []) for path in sorted(expected)}
+        errors = []
+        for path in sorted(expected):
+            rules = owners.get(path, [])
+            if len(rules) != 1:
+                errors.append(path + ": expected one install recipe")
+                continue
+            rule = rules[0]
+            if path in PROVIDERS:
+                module_path = "/" + BASE.as_posix() + "/" + PROVIDERS[path]["module"] + "/"
+                if module_path not in rule["rule"]:
+                    errors.append(path + ": unexpected Bluetooth module owner")
+            elif path == mapper:
+                if (rule["kind"] != "checked-vintf-copy-macro" or
+                        "vendor/nubia/NX809J/stock-runtime/" + mapper not in rule.get("source", "")):
+                    errors.append(path + ": expected checked copy of stock mapper fragment")
+            else:
+                target = "/vendor/lib64/libvndfwk_detect_jni.qti_vendor.so"
+                if not re.search(r"(?<![\w./-])" + re.escape(target) + r"(?![\w./-])",
+                                 "\n".join(rule["recipe"])):
+                    errors.append(path + ": CNE symlink target differs from stock")
+        report["retained_provider_errors"] = errors
     args.out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     print("Literal copy/Soong overlap destinations:", len(collisions))
     for name, record in sorted(collisions.items()):
@@ -42,6 +70,12 @@ def main():
     print("Report:", args.out)
     if duplicates:
         sys.exit("Duplicate Soong owners remain; inspect report.")
+    if args.require_retained_providers:
+        for error in report["retained_provider_errors"]:
+            print(error)
+        if report["retained_provider_errors"]:
+            sys.exit("Retained provider recipes differ; inspect report before building.")
+        print("Verified exactly one recipe for each of the seven missing stock paths.")
     if args.expect_bluetooth_collisions:
         if set(collisions) != set(PROVIDERS):
             sys.exit("Previous graph differs from the five reviewed Bluetooth overlaps.")
@@ -59,3 +93,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

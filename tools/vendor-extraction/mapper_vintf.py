@@ -46,3 +46,56 @@ def native_mapper_signature(path):
     else:
         raise ValueError("Unexpected mapper fqname/instance: " + str(path))
     return ("device", "native", "mapper", "@5.0/qti")
+
+
+MAPPER = "etc/vintf/manifest/mapper.qti.xml"
+MAPPER_BLOB = "proprietary/vendor/lib64/hw/mapper.qti.so"
+MAPPER_SOURCE_FRAGMENT = '    vintf_fragments: ["mapper.qti.xml"],'
+MAPPER_STOCK_FRAGMENT = '    vintf_fragments: ["stock-runtime/' + MAPPER + '"],'
+
+
+def _mapper_block(text, kind):
+    pattern = r"(?m)^" + re.escape(kind) + r"\s*\{\n[\s\S]*?^\}"
+    matches = [m for m in re.finditer(pattern, text)
+               if re.search(r'(?m)^    name: "mapper\.qti",[ \t]*$', m.group())]
+    if len(matches) != 1:
+        raise ValueError("Expected exactly one " + kind + " mapper.qti")
+    return matches[0]
+
+
+def _check_prebuilt(block):
+    required = ('"' + MAPPER_BLOB + '"', '    prefer: true,',
+                '    soc_specific: true,', '    relative_install_path: "hw",')
+    if not all(s in block for s in required):
+        raise ValueError("Unexpected preferred stock mapper provider")
+
+
+def attach_stock_fragment(text):
+    match = _mapper_block(text, "cc_prebuilt_library_shared")
+    block = match.group()
+    _check_prebuilt(block)
+    if re.search(r"(?m)^    vintf_fragments\s*:", block):
+        raise ValueError("Mapper prebuilt already has a fragment: review ownership")
+    replacement = block[:-1] + MAPPER_STOCK_FRAGMENT + "\n}"
+    return text[:match.start()] + replacement + text[match.end():]
+
+
+def verify_prebuilt_fragment(text):
+    block = _mapper_block(text, "cc_prebuilt_library_shared").group()
+    _check_prebuilt(block)
+    if block.count(MAPPER_STOCK_FRAGMENT) != 1:
+        raise ValueError("Preferred stock mapper fragment is not attached")
+
+
+def remove_source_fragment(text):
+    match = _mapper_block(text, "cc_library_shared")
+    block = match.group()
+    if '    vendor: true,' not in block or block.count(MAPPER_SOURCE_FRAGMENT) != 1:
+        raise ValueError("RR native mapper source fragment changed")
+    # The actual vendor mapper remains the unmodified preferred stock prebuilt.
+    # Suppress only the inactive source module's competing fragment recipe
+    # inside the private build namespace, never change its code/selection.
+    replacement = block.replace(MAPPER_SOURCE_FRAGMENT + "\n", "", 1)
+    if re.search(r"(?m)^    vintf_fragments\s*:", replacement):
+        raise ValueError("Additional mapper source fragment: review")
+    return text[:match.start()] + replacement + text[match.end():]

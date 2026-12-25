@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 from bt_config_policy import PROVIDERS as BT_CONFIG_PROVIDERS, receipts as bt_receipts
+from mapper_vintf import attach_stock_fragment, native_mapper_signature
 
 DEVICE = Path("device/nubia/NX809J")
 VENDOR = Path("vendor/nubia/NX809J")
@@ -252,18 +253,22 @@ def generate_runtime(stage, dump, retention):
         shutil.copy2(dump / "vendor" / rel, dst)
         require(sha(dst) == expected, "Configuration changed during copy: " + name)
         if name == "etc/vintf/manifest/mapper.qti.xml":
-            # The pinned RR mapper.qti source module already installs this
-            # VINTF fragment. Keep a hashed stock comparison copy only.
-            # The probe checks the source declaration and final installed
-            # fragment; do not add a second installer or reselect a library.
+            # The selected stock mapper prebuilt lacks the source module's
+            # VINTF fragment. Attach the exact stock declaration to that
+            # preferred prebuilt; the probe removes only the inactive source
+            # module's duplicate fragment recipe in its private namespace.
+            native_mapper_signature(dst)
+            bp_text = attach_stock_fragment(bp_text)
             mapper_provider = {
                 "path": name, "module": "mapper.qti",
                 "provider": "hardware/qcom-caf/sm8850/display/hal/gralloc/mapper.qti.xml",
                 "stock_sha256": expected,
+                "installed_by": "preferred-stock-prebuilt-vintf-fragment",
             }
         elif name in BT_CONFIG_PROVIDERS:
-            # These five required source modules already own the destinations.
-            # Stock files stay as hashed comparison/input copies only.
+            # Existing recipe ownership does not imply product selection.
+            # Select every required config explicitly; do not add PCF rules.
+            mk_add.append("PRODUCT_PACKAGES += " + BT_CONFIG_PROVIDERS[name]["module"])
             continue
         else:
             require(not name.startswith("etc/vintf/"),
@@ -274,9 +279,9 @@ def generate_runtime(stage, dump, retention):
     source_cne_link = {}
     for name, target in sorted(retention["symlinks"].items()):
         if name == "app/CneApp/lib/arm64/libvndfwk_detect_jni.qti_vendor.so":
-            # The failed graph already had an owner for this CNE app link.
-            # Keep that existing selection, not a second install module.
-            # Do not change the separate stock JNI library selection.
+            # Explicitly select the existing link provider: it was defined
+            # in the graph but absent from the installed vendor. Keep the
+            # separate stock JNI companion and check its installed digest.
             require(target == "/vendor/lib64/libvndfwk_detect_jni.qti_vendor.so",
                     "Unexpected stock CNE link target")
             source_cne_link[name] = {
@@ -284,6 +289,7 @@ def generate_runtime(stage, dump, retention):
                 "provider": "vendor/qcom/opensource/core-utils-vendor/fwk-detect/Android.bp",
                 "target": target,
             }
+            mk_add.append("PRODUCT_PACKAGES += " + source_cne_link[name]["module"])
             continue
         if name.startswith("rfs/"):
             # These exact destinations are implemented by RR/LineageOS
@@ -302,6 +308,9 @@ def generate_runtime(stage, dump, retention):
                       "    symlink_target: " + json.dumps(target) + ",\n"
                       "}\n")
         mk_add.append("PRODUCT_PACKAGES += " + module)
+    require(len(re.findall(r"(?m)^\s*mapper\.qti(?:\s*\\)?\s*$", mk_text))
+            + len(re.findall(r"(?m)^PRODUCT_PACKAGES\s*\+=\s*mapper\.qti\s*$", mk_text)) >= 1,
+            "Generated stock mapper not selected; inspect product rules")
     bp.write_text(bp_text + "".join(bp_add))
     mk.write_text(mk_text + "\n".join(mk_add) + "\n")
     return source_rfs, source_cne_link, mapper_provider
@@ -617,3 +626,4 @@ if __name__ == "__main__":
         main()
     except (RuntimeError, OSError, ValueError, subprocess.CalledProcessError) as e:
         sys.exit("STOP: " + str(e))
+

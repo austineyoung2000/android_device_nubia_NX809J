@@ -26,7 +26,7 @@ python3 - "$WORK" "$TOOLS_DIR" <<'PY'
 import hashlib, json, re, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[2])
-from mapper_vintf import native_mapper_signature
+from mapper_vintf import native_mapper_signature, verify_prebuilt_fragment
 from bt_config_policy import verify_source as verify_bt_source
 work = Path(sys.argv[1])
 report = json.loads((work / "inventory.json").read_text())
@@ -136,15 +136,15 @@ assert 'installed_location: "' + cne_link_path + '",' in cne_matches[0]
 assert 'symlink_target: "' + cne_link["target"] + '",' in cne_matches[0]
 assert 'required: ["libvndfwk_detect_jni.qti_vendor"],' in cne_matches[0]
 assert not re.search(r'(?m)^\s*installed_location:\s*"' + re.escape(cne_link_path) + r'",\s*$', generated_bp)
-# The prior generated graph already selected this destination. Preserve
-# that selection without reselecting another JNI module.
-print("Verified the existing CNE link definition; no duplicate generated link.")
+assert "PRODUCT_PACKAGES += " + cne_link["module"] + "\n" in generated_mk
+print("Verified explicit selection of the existing stock-equivalent CNE symlink.")
 mapper = "etc/vintf/manifest/mapper.qti.xml"
 mapper_entry = report["source_mapper_vintf_provider"]
 assert mapper_entry == {
     "path": mapper, "module": "mapper.qti",
     "provider": "hardware/qcom-caf/sm8850/display/hal/gralloc/mapper.qti.xml",
     "stock_sha256": retention["configs"][mapper],
+    "installed_by": "preferred-stock-prebuilt-vintf-fragment",
 }
 mapper_source = Path(mapper_entry["provider"])
 mapper_bp = mapper_source.with_name("Android.bp").read_text()
@@ -153,12 +153,14 @@ mapper_matches = [b for b in mapper_blocks if 'name: "mapper.qti",' in b]
 assert len(mapper_matches) == 1 and 'vendor: true,' in mapper_matches[0]
 assert 'vintf_fragments: ["mapper.qti.xml"],' in mapper_matches[0]
 assert "nx809j_stock_mapper_vintf_fragment" not in generated_bp + generated_mk
-assert "stock-runtime/" + mapper not in generated_bp + generated_mk
+verify_prebuilt_fragment(generated_bp)
+assert "stock-runtime/" + mapper not in generated_mk
 assert native_mapper_signature(mapper_source) == native_mapper_signature(stock / mapper)
-print("Verified existing RR mapper.qti VINTF provider matches native stock mapper 5.0/qti.")
+print("Verified stock mapper fragment attached to the preferred stock mapper, with equivalent RR native declaration.")
 verify_bt_source(Path.cwd(), report["source_bt_config_providers"], retention["configs"], root)
-for bt_path in report["source_bt_config_providers"]:
+for bt_path, info in report["source_bt_config_providers"].items():
     assert "stock-runtime/" + bt_path not in generated_bp + generated_mk
+    assert "PRODUCT_PACKAGES += " + info["module"] + "\n" in generated_mk
 print("Verified retained stock config, symlink and CNE library inputs.")
 PY
 
@@ -422,13 +424,29 @@ for kind in configurations scenarios; do
     cp -- "$CANDIDATE/stock-runtime/etc/aidl/le_audio/$file" "$BT_PATCH/$file"
     cmp "$CANDIDATE/stock-runtime/etc/aidl/le_audio/$file" "$BT_PATCH/$file"
 done
+
+# Stock mapper binary is preferred and was already byte-identical in the
+# previous probe. Only its VINTF ownership moves. Remove the source module's
+# competing fragment in a private, pinned, one-line Android.bp overlay.
+MAPPER_BP="$SRC/hardware/qcom-caf/sm8850/display/hal/gralloc/Android.bp"
+MAPPER_PATCH=$(mktemp "$WORK/mapper-vintf-probe.XXXXXXXX.bp")
+python3 - "$MAPPER_BP" "$MAPPER_PATCH" "$TOOLS_DIR" <<'PY_MAPPER'
+from pathlib import Path
+import sys
+source, out = map(Path, sys.argv[1:3])
+sys.path.insert(0, sys.argv[3])
+from mapper_vintf import remove_source_fragment
+out.write_text(remove_source_fragment(source.read_text()))
+print("Prepared one-line mapper fragment ownership overlay:", out)
+PY_MAPPER
+
 command -v sudo >/dev/null
 command -v unshare >/dev/null
 echo "Building target $TARGET with isolated output: $OUT"
 echo "The existing vendor directory and legacy GPU JNI provider are only overlaid within a private mount namespace."
-sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" "$HEADER_BP" "$HEADER_PATCH" "$DEVICE_BP" "$DEVICE_PATCH" "$INIT_TARGET" "$INIT_PATCH" "$QSPA_MK" "$QSPA_PATCH" "$BT_PATCH" <<'ROOT'
+sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" "$HEADER_BP" "$HEADER_PATCH" "$DEVICE_BP" "$DEVICE_PATCH" "$INIT_TARGET" "$INIT_PATCH" "$QSPA_MK" "$QSPA_PATCH" "$BT_PATCH" "$MAPPER_BP" "$MAPPER_PATCH" "$TOOLS_DIR" "$WORK" <<'ROOT'
 set -euo pipefail
-src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10} header_bp=${11} header_patch=${12} device_bp=${13} device_patch=${14} init_target=${15} init_patch=${16} qspa_mk=${17} qspa_patch=${18} bt_patch=${19}
+src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10} header_bp=${11} header_patch=${12} device_bp=${13} device_patch=${14} init_target=${15} init_patch=${16} qspa_mk=${17} qspa_patch=${18} bt_patch=${19} mapper_bp=${20} mapper_patch=${21} tools_dir=${22} work=${23}
 mount --bind "$candidate" "$mountpoint"
 mount -o remount,bind,ro "$mountpoint"
 bt_input="$src/hardware/interfaces/bluetooth/audio/utils/le_audio_configuration_set"
@@ -439,6 +457,7 @@ cleanup() {
             umount "$bt_input/audio_set_$kind.json" || true
         fi
     done
+    umount "$mapper_bp" || true
     umount "$qspa_mk" || true
     umount "$init_target" || true
     umount "$device_bp" || true
@@ -465,6 +484,9 @@ for kind in configurations scenarios; do
     cmp "$bt_stock/aidl_default_audio_set_$kind.json" "$bt_input/audio_set_$kind.json"
 done
 echo "NX809J stock LE Audio JSON inputs active inside private probe only."
+mount --bind "$mapper_patch" "$mapper_bp"
+mount -o remount,bind,ro "$mapper_bp"
+echo "NX809J stock mapper VINTF ownership overlay active inside probe only."
 if [[ -n "$empty" ]]; then
     mount --bind "$empty" "$legacy"
     mount -o remount,bind,ro "$legacy"
@@ -479,12 +501,15 @@ cd "$1"
 source build/envsetup.sh
 lunch lineage_NX809J cp2a userdebug
 export LINEAGE_BUILD=NX809J
+# Analyze and audit the actual fresh graph before building the image.
+m nothing
+python3 "$3/audit-copy-owners.py" --work "$4" \
+    --installs "$OUT_DIR/soong/installs-lineage_NX809J.mk" \
+    --out "$4/copy-owner-preflight.json" --require-retained-providers
 if [[ "$2" == vendorimage ]]; then
     m "$2" flatc
-else
-    m "$2"
 fi
-' _ "$src" "$target"
+' _ "$src" "$target" "$tools_dir" "$work"
 ROOT
 if [[ "$TARGET" == vendorimage ]]; then
     cmp "$INIT_PATCH" "$SRC/$OUT/target/product/NX809J/$INIT_REL"
@@ -603,6 +628,8 @@ for rel, expected in retention["configs"].items():
     if rel == mapper:
         if not mapper_result["declaration_matches"]:
             retention_failures.append("vintf_fragment:" + rel)
+        if not describe("lib64/hw/mapper.qti.so")["stock_match"]:
+            retention_failures.append("mapper:stock-binary-parity")
     elif rel in inventory["source_bt_config_providers"] and inventory["source_bt_config_providers"][rel]["policy"] == "rr-generated-schema-validate-stock-json":
         # Only the two source schema binaries may differ from stock, and
         # verify_bt_installed must have validated the actual installed schema.
@@ -650,4 +677,5 @@ if retention_failures:
 PY
     echo "Source vendor image built. No release OTA, flashing or production artifact pruning requested."
 fi
+
 

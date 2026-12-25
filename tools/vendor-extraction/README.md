@@ -109,3 +109,41 @@ The first final-image review found twelve omitted stock library paths with direc
 
 The isolated probe also tests RR's supported `BOARD_API_LEVEL_PROP_OVERRIDE := 202504` to retain the actual July stock board API property. `BOARD_API_LEVEL`, system SDK 37, generated partition release metadata and existing vendor security patch are not rewritten. The stock donor is Android 16 SDK 36, with June 2026 vendor security patch provenance; the hybrid source-built vendor continues to report its actual RR build metadata and the existing conservative patch setting until the mixed provenance is reviewed. The override is private to the probe; production BoardConfig and manifests are untouched. A successful image must still pass final filesystem, V5, VINTF and signed OTA runtime gates.
 
+
+### Boot-contract bridge after the first source-vendor boot failure
+
+The independently rebuilt vendor passed static VINTF and split-policy compilation but
+stalled at the splash screen without ADB. The mounted-image comparison found 46
+SELinux-label changes, five UID/GID changes, and omitted ZTE/QTI executables,
+init scripts and configuration. The candidate's generated SELinux/genfs mapping
+was 202604 instead of the Android 16 donor's 202504. These differences are concrete
+regressions, not a proven single cause of the boot failure.
+
+`reconcile-boot-contract.py` is a deliberately bounded intermediate experiment,
+not the final standalone vendor implementation. It takes the exact audited stock
+11.5.6 vendor and exact failed independently compiled vendor image as read-only
+inputs. All paths, stock SELinux files/labels, UID/GID, permissions, hardlinks,
+symlinks, xattrs, init/USB configuration, VINTF, properties and stock companion
+display binaries are retained. The eight native V5 binaries must match the
+phone-tested hashes exactly. Only a bounded set (1–12) of changed top-level
+media/camera/audio shared libraries with an ordinary stock vendor label can be
+replayed from the source-built candidate, after matching ELF architecture, SONAME,
+ordered DT_NEEDED, runtime path/flags and the dynamic symbol signature. Protected
+graphics, boot, interface and security libraries remain stock; candidate-only
+paths are not introduced. This screen does not prove ABI behavior, dlopen closure
+or runtime correctness. If no eligible candidate library is found, write a report
+and stop without an image; do not substitute an unmodified stock+V5 image as a
+successful experiment.
+
+The helper rebuilds EROFS with the same stock UUID and partition extent, checks
+filesystem integrity, remounts and verifies the entire stock inventory with only
+the explicitly recorded replacements (and the existing Symlink mode normalization
+exception). The output retains the existing hybrid deployment's no-footer image
+format; it is not a signed or flash-ready OTA, and does not alter production or
+write to a device. No binary blobs or signing material belong in Git. Run
+`python3 tools/vendor-extraction/test-reconcile-boot-contract.py` for host-only
+scope and dynamic-symbol tests. Next gates are actual target VINTF, split-policy
+and partition/signing review, then a separately approved physical boot test with
+the working build retained. A successful bridge only permits incremental expansion
+of replay and migration into source-generated rules; it does not establish full
+source-vendor compatibility.

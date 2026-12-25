@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Host-only unit checks; no root, donor files, or device needed."""
+import importlib.util
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import tempfile
+import unittest
+
+spec = importlib.util.spec_from_file_location(
+    "bridge", Path(__file__).with_name("reconcile-boot-contract.py"))
+bridge = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bridge)
+
+
+class BridgeTests(unittest.TestCase):
+    def records(self):
+        a = {"type": stat.S_IFREG, "mode": 0o644, "sha256": "a",
+             "xattrs": (("security.selinux", bridge.STOCK_LABEL.hex()),)}
+        b = dict(a, sha256="b")
+        return a, b
+
+    def test_scope(self):
+        a, b = self.records()
+        self.assertIsNone(bridge.reason("lib64/libcameraexample.so", a, b))
+        for rel in ("lib64/libgpu_tonemapper.so", "lib64/libcamxdisplay.so",
+                    "lib64/libbinder.so", "lib64/hw/libcamera.so",
+                    "bin/hw/vendor.qti.camera.provider-service",
+                    "etc/init/init.qcom.usb.sh"):
+            self.assertIsNotNone(bridge.reason(rel, a, b), rel)
+        self.assertIsNotNone(bridge.reason("lib64/libcameraexample.so",
+                                           dict(a, hardlinks=("one", "two")), b))
+        self.assertIsNotNone(bridge.reason("lib64/libcameraexample.so",
+                                           dict(a, mode=0o4644), b))
+
+    @unittest.skipUnless(shutil.which("cc") and shutil.which("readelf"), "requires cc and readelf")
+    def test_dynamic_abi(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def make(name, code):
+                src, out = root/(name+".c"), root/(name+".so")
+                src.write_text(code)
+                subprocess.run(["cc", "-shared", "-fPIC", "-Wl,-soname,libcameraexample.so",
+                                "-o", str(out), str(src)], check=True)
+                return bridge.abi(out, shutil.which("readelf"), android=False)
+            a = make("a", "int process(int a) { return a+1; }")
+            b = make("b", "int process(int a) { return a+2; }")
+            c = make("c", "int process(int a) { return a+2; } int new_fn(void) { return 0; }")
+            d = make("d", "extern int puts(const char *); int process(int a) { return puts(\"test\")+a; }")
+            self.assertEqual(a, b)
+            self.assertNotEqual(a, c)
+            self.assertNotEqual(a, d)
+
+
+if __name__ == "__main__":
+    unittest.main()

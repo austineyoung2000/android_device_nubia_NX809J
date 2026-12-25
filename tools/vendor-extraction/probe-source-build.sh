@@ -27,6 +27,7 @@ import hashlib, json, re, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[2])
 from mapper_vintf import native_mapper_signature
+from bt_config_policy import verify_source as verify_bt_source
 work = Path(sys.argv[1])
 report = json.loads((work / "inventory.json").read_text())
 assert report["status"] == "generated-candidate-needs-build-and-runtime-review"
@@ -155,6 +156,9 @@ assert "nx809j_stock_mapper_vintf_fragment" not in generated_bp + generated_mk
 assert "stock-runtime/" + mapper not in generated_bp + generated_mk
 assert native_mapper_signature(mapper_source) == native_mapper_signature(stock / mapper)
 print("Verified existing RR mapper.qti VINTF provider matches native stock mapper 5.0/qti.")
+verify_bt_source(Path.cwd(), report["source_bt_config_providers"], retention["configs"], root)
+for bt_path in report["source_bt_config_providers"]:
+    assert "stock-runtime/" + bt_path not in generated_bp + generated_mk
 print("Verified retained stock config, symlink and CNE library inputs.")
 PY
 
@@ -410,16 +414,31 @@ patch.write_bytes(fixed)
 print("Prepared QSPA package selection:", patch, flush=True)
 PY
 
+# Prepare fresh-mtime inputs so Ninja will not reuse an older source JSON
+# intermediary from a previous probe. The production source stays untouched.
+BT_PATCH=$(mktemp -d "$WORK/bt-json-probe.XXXXXXXX")
+for kind in configurations scenarios; do
+    file="aidl_default_audio_set_$kind.json"
+    cp -- "$CANDIDATE/stock-runtime/etc/aidl/le_audio/$file" "$BT_PATCH/$file"
+    cmp "$CANDIDATE/stock-runtime/etc/aidl/le_audio/$file" "$BT_PATCH/$file"
+done
 command -v sudo >/dev/null
 command -v unshare >/dev/null
 echo "Building target $TARGET with isolated output: $OUT"
 echo "The existing vendor directory and legacy GPU JNI provider are only overlaid within a private mount namespace."
-sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" "$HEADER_BP" "$HEADER_PATCH" "$DEVICE_BP" "$DEVICE_PATCH" "$INIT_TARGET" "$INIT_PATCH" "$QSPA_MK" "$QSPA_PATCH" <<'ROOT'
+sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" "$HEADER_BP" "$HEADER_PATCH" "$DEVICE_BP" "$DEVICE_PATCH" "$INIT_TARGET" "$INIT_PATCH" "$QSPA_MK" "$QSPA_PATCH" "$BT_PATCH" <<'ROOT'
 set -euo pipefail
-src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10} header_bp=${11} header_patch=${12} device_bp=${13} device_patch=${14} init_target=${15} init_patch=${16} qspa_mk=${17} qspa_patch=${18}
+src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10} header_bp=${11} header_patch=${12} device_bp=${13} device_patch=${14} init_target=${15} init_patch=${16} qspa_mk=${17} qspa_patch=${18} bt_patch=${19}
 mount --bind "$candidate" "$mountpoint"
 mount -o remount,bind,ro "$mountpoint"
+bt_input="$src/hardware/interfaces/bluetooth/audio/utils/le_audio_configuration_set"
+bt_stock="$candidate/stock-runtime/etc/aidl/le_audio"
 cleanup() {
+    for kind in configurations scenarios; do
+        if mountpoint -q "$bt_input/audio_set_$kind.json"; then
+            umount "$bt_input/audio_set_$kind.json" || true
+        fi
+    done
     umount "$qspa_mk" || true
     umount "$init_target" || true
     umount "$device_bp" || true
@@ -440,6 +459,12 @@ echo "NX809J init vendor RC compatibility overlay active inside probe only."
 mount --bind "$qspa_patch" "$qspa_mk"
 mount -o remount,bind,ro "$qspa_mk"
 echo "NX809J stock-equivalent QSPA provider selected inside probe only."
+for kind in configurations scenarios; do
+    mount --bind "$bt_patch/aidl_default_audio_set_$kind.json" "$bt_input/audio_set_$kind.json"
+    mount -o remount,bind,ro "$bt_input/audio_set_$kind.json"
+    cmp "$bt_stock/aidl_default_audio_set_$kind.json" "$bt_input/audio_set_$kind.json"
+done
+echo "NX809J stock LE Audio JSON inputs active inside private probe only."
 if [[ -n "$empty" ]]; then
     mount --bind "$empty" "$legacy"
     mount -o remount,bind,ro "$legacy"
@@ -454,7 +479,11 @@ cd "$1"
 source build/envsetup.sh
 lunch lineage_NX809J cp2a userdebug
 export LINEAGE_BUILD=NX809J
-m "$2"
+if [[ "$2" == vendorimage ]]; then
+    m "$2" flatc
+else
+    m "$2"
+fi
 ' _ "$src" "$target"
 ROOT
 if [[ "$TARGET" == vendorimage ]]; then
@@ -487,6 +516,7 @@ import hashlib, json, os, re, sys
 import xml.etree.ElementTree as ET
 sys.path.insert(0, sys.argv[3])
 from mapper_vintf import native_mapper_signature
+from bt_config_policy import verify_installed as verify_bt_installed
 
 work, product = map(Path, sys.argv[1:3])
 inventory = json.loads((work / "inventory.json").read_text())
@@ -552,6 +582,10 @@ review = [
 ]
 retention = inventory["runtime_retention"]
 retention_failures = []
+bt_result = verify_bt_installed(Path.cwd(), product, work, inventory["source_bt_config_providers"])
+(out / "bluetooth-config-audit.json").write_text(json.dumps(bt_result, indent=2, sort_keys=True) + "\n")
+retention_failures.extend("bluetooth:" + rel for rel in bt_result["failures"])
+print("Bluetooth source config audit:", out / "bluetooth-config-audit.json")
 mapper = "etc/vintf/manifest/mapper.qti.xml"
 mapper_result = {"stock_sha256": retention["configs"][mapper],
                  "installed_sha256": describe(mapper)["installed_sha256"],
@@ -569,6 +603,11 @@ for rel, expected in retention["configs"].items():
     if rel == mapper:
         if not mapper_result["declaration_matches"]:
             retention_failures.append("vintf_fragment:" + rel)
+    elif rel in inventory["source_bt_config_providers"] and inventory["source_bt_config_providers"][rel]["policy"] == "rr-generated-schema-validate-stock-json":
+        # Only the two source schema binaries may differ from stock, and
+        # verify_bt_installed must have validated the actual installed schema.
+        if not bt_result["files"].get(rel, {}).get("validated"):
+            retention_failures.append("schema:" + rel)
     elif describe(rel)["installed_sha256"] != expected:
         retention_failures.append("config:" + rel)
 for rel, target in retention["symlinks"].items():
@@ -590,6 +629,7 @@ summary = {
     "runtime_retention_libraries": len(retention["extract_utils_libraries"]),
     "runtime_retention_failures": retention_failures,
     "mapper_vintf_fragment": mapper_result,
+    "bluetooth_config_audit": bt_result,
     "status": "vendor-image-built-staging-review-only-not-flash-ready",
     "image": str(image), "image_size": image.stat().st_size, "image_sha256": sha(image),
     "v5_installed_contract_matches": all(x["matches"] for x in v5.values()),

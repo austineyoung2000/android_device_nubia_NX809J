@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import sys
 
-def duplicate_recipes(path):
+def install_recipes(path):
     # Soong emits both concrete rules and checked VINTF copy macros. Kati
     # expands the latter into installation recipes, so count their targets
     # as well. Repeated prerequisite-only rules are not recipes.
@@ -47,7 +47,10 @@ def duplicate_recipes(path):
             elif line.strip() and not line.startswith("#"):
                 pending = None
     return {name: [item for item in rules if item["recipe"]]
-            for name, rules in records.items() if sum(bool(item["recipe"]) for item in rules) > 1}
+            for name, rules in records.items() if any(item["recipe"] for item in rules)}
+
+def duplicate_recipes(path):
+    return {name: rules for name, rules in install_recipes(path).items() if len(rules) > 1}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from bt_config_policy import PROVIDERS as BT_CONFIG_PROVIDERS, receipts as bt_receipts
 
 DEVICE = Path("device/nubia/NX809J")
 VENDOR = Path("vendor/nubia/NX809J")
@@ -260,6 +261,10 @@ def generate_runtime(stage, dump, retention):
                 "provider": "hardware/qcom-caf/sm8850/display/hal/gralloc/mapper.qti.xml",
                 "stock_sha256": expected,
             }
+        elif name in BT_CONFIG_PROVIDERS:
+            # These five required source modules already own the destinations.
+            # Stock files stay as hashed comparison/input copies only.
+            continue
         else:
             require(not name.startswith("etc/vintf/"),
                     "Unreviewed VINTF config must not use PRODUCT_COPY_FILES: " + name)
@@ -564,6 +569,8 @@ def main():
             "Unexpected source provider inventory")
     print("Existing RR RFS link modules:", len(report["source_rfs_symlink_providers"]),
           "existing CNE link:", len(report["source_cne_symlink_provider"]), flush=True)
+    report["source_bt_config_providers"] = bt_receipts(retention["configs"])
+    print("Retained five existing RR Bluetooth configuration providers with stock receipts.", flush=True)
     for name in retention["extract_utils_libraries"]:
         rel = Path("vendor") / name
         require(sha(staged_vendor / "proprietary" / rel) == present[str(rel)]["sha256"],

@@ -12,4 +12,9 @@
          rounded blob over the bg circle. This panel reports xDpi=428.97778, so
          25400 / 428.97778 = 59.2 µm/px -> iconSize ≈ 101px, padding ≈ 43px. -->
     <item name="pixel_pitch" format="float" type="dimen">59.2</item>
+    <!-- Target physical edge spacing from stock PhoneStatusBarViewAdapt's normal no-notch
+         padding resources (11dp start/end). RR retains its larger privacy/cutout safe inset
+         when required, and Remixer adjusts relative to the resulting safe default. -->
+    <dimen name="rr_status_bar_edge_padding_start">11dp</dimen>
+    <dimen name="rr_status_bar_edge_padding_end">11dp</dimen>
 </resources>

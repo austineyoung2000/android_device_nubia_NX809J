@@ -6,15 +6,15 @@
   Install ONE copy as .repo/local_manifests/zz-nx809j-rr17.xml.
   manifest/nx809j.xml and manifest/nx809j-rr17.xml are identical aliases.
   Base: ResurrectedRemixOS/manifest, branch rr-17.0.
-  This device overlay does not replace RR frameworks or SM8750 projects.
+  Experimental NX809J-only Frameworks and Settings; SM8750 projects unchanged.
   The RR-based NX809J Settings branch supplies the device-only refresh-rate picker.
   Core, HAL, interface and vendor are pinned to the validated V5 contract.
   The default hybrid reconstructs the exact audited July vendor via local
-  delta or pinned manual stock image, then overlays the eight audited source-built V5 display files.
+  delta or pinned manual stock image, then overlays eight audited source-built V5 binaries plus one resolution XML entry.
 -->
 <manifest>
   <project name="austineyoung2000/android_device_nubia_NX809J"
-           path="device/nubia/NX809J" remote="github" revision="nx809j-rr17" />
+           path="device/nubia/NX809J" remote="github" revision="experimental/nx809j-guarded-resolution" />
   <project name="IronShing/android_kernel_nubia_NX809J"
            path="device/nubia/NX809J-kernel" remote="github" revision="lineage-23" />
   <project name="austineyoung2000/android_vendor_nubia_NX809J"
@@ -35,6 +35,12 @@
   <remove-project name="packages_apps_Settings" path="packages/apps/Settings" optional="true" />
   <remove-project name="austineyoung2000/packages_apps_Settings" path="packages/apps/Settings" optional="true" />
   <project name="austineyoung2000/packages_apps_Settings" path="packages/apps/Settings"
-           remote="github" revision="3dae00b95be3a2ef7d2ffac9e60ccc6fe926db8f"
-           upstream="refs/heads/rr-17.0-nx809j-display" groups="pdk-fs,pdk-cw-tvc,sysui-studio" />
+           remote="github" revision="379d714d2be631cdbdb755b85d2f83481559dcf5"
+           upstream="refs/heads/experimental/nx809j-guarded-resolution" groups="pdk-fs,pdk-cw-tvc,sysui-studio" />
+  <!-- This overlay is solely for NX809J; never install in Pixel workspaces. -->
+  <remove-project name="frameworks_base" path="frameworks/base" optional="true" />
+  <remove-project name="austineyoung2000/frameworks_base" path="frameworks/base" optional="true" />
+  <project name="austineyoung2000/frameworks_base" path="frameworks/base"
+           remote="github" revision="06d81008de76e55d50bc4a76416d384b45f7d0c1"
+           upstream="refs/heads/experimental/nx809j-guarded-resolution" groups="pdk-cw-fs,pdk-fs,sysui-studio" />
 </manifest>

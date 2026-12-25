@@ -181,4 +181,6 @@
         <item>com.google.android.gms</item>
         <item>org.lineageos.glimpse</item>
     </string-array>
+    <!-- NX809J-only guarded resolution experiment. -->
+    <bool name="config_nx809jGuardedResolution">true</bool>
 </resources>

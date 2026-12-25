@@ -18,6 +18,8 @@ import tarfile
 import tempfile
 import zipfile
 import io
+import re
+import xml.etree.ElementTree as ET
 
 DONOR_SHA = "259f7bc6162c3b556e71c3cea87a6d935f7e270ded7124af3123a43d826706eb"
 DONOR_SIZE = 1285353472
@@ -42,6 +44,52 @@ FILES = {
     "bin/hw/vendor.qti.hardware.display.composer-service": ("hal/composer/vendor.qti.hardware.display.composer-service/android_vendor_arm64_armv9-a/vendor.qti.hardware.display.composer-service", "a2172ccf9269694b9516ee694e427efb5c8fac5084887db30840a50c5221c6b4"),
 }
 PINS = {rel: pair[1] for rel, pair in FILES.items()}
+RESOLUTION_XML = "etc/display/sdm_display_resolution_extn.xml"
+
+
+def guarded_resolution_config(original):
+    """Append only the phone-tested scaling entry; preserve every other input byte."""
+    root = ET.fromstring(original)
+    check(root.tag == "Targets", "Unexpected resolution XML root")
+    targets = root.findall("./Target[@name='canoe']")
+    check(len(targets) == 1, "Expected exactly one canoe target")
+    check(not targets[0].findall("./PanelResolution[@width='1216']"),
+          "Existing NX809J entry; stop and audit instead of overriding")
+    pattern = rb'(<Target\s+name="canoe"\s*>)(.*?)([ \t]*</Target>)'
+    matches = list(re.finditer(pattern, original, re.S))
+    check(len(matches) == 1, "Cannot locate unique canoe insertion point")
+    match = matches[0]
+    newline = b"\r\n" if b"\r\n" in original else b"\n"
+    addition = newline.join([
+        b'    <PanelResolution width="1216" height="2688">',
+        b'      <ScalingResolution w="1064" h="2352"/>',
+        b'    </PanelResolution>', b''])
+    patched = original[:match.start(3)] + addition + original[match.start(3):]
+    result = ET.fromstring(patched)
+    new_target = result.find("./Target[@name='canoe']")
+    added = new_target.findall("./PanelResolution[@width='1216'][@height='2688']")
+    check(len(added) == 1 and len(added[0]) == 1
+          and added[0][0].tag == "ScalingResolution"
+          and added[0][0].attrib == {"w": "1064", "h": "2352"},
+          "Invalid scaling entry")
+    new_target.remove(added[0])
+    # Compare semantic tree without formatting whitespace, preserving all other entries.
+    def shape(node):
+        return (node.tag, node.attrib, (node.text or "").strip(),
+                [shape(child) for child in node])
+    check(shape(root) == shape(result), "Unexpected XML change")
+    return patched
+
+
+def resolution_replacement(root):
+    path = root / RESOLUTION_XML
+    regular(path)
+    original = path.read_bytes()
+    patched = guarded_resolution_config(original)
+    return patched, {RESOLUTION_XML: {
+        "donor_sha256": hashlib.sha256(original).hexdigest(),
+        "sha256": hashlib.sha256(patched).hexdigest(),
+    }}
 
 
 def check(ok, message):
@@ -235,7 +283,12 @@ def make_vendor(args):
         for rel, value in data.items():
             check(before[rel]["sha256"] != PINS[rel], "Donor already contains "+rel)
             replace_file(tree, rel, value)
-        matched(before, inventory(tree), PINS)
+        config_replacements = {}
+        if experimental:
+            patched, config_replacements = resolution_replacement(tree)
+            replace_file(tree, RESOLUTION_XML, patched)
+        allowed = {**PINS, **{rel: rec['sha256'] for rel, rec in config_replacements.items()}}
+        matched(before, inventory(tree), allowed)
         print("Building EROFS; preserving IDs, modes, labels, hardlinks and mtimes", flush=True)
         # Do not pass --mount-point or --fs-config-file to Android mkfs.erofs.
         # Either enables fs_config and can overwrite donor UID/GID/mode (e.g.
@@ -249,11 +302,12 @@ def make_vendor(args):
         run(tools/"fsck.erofs", candidate)
         with mounted(candidate, final):
             after = inventory(final)
-            normalized = matched(before, after, PINS)
+            normalized = matched(before, after, allowed)
         fingerprint = sha(candidate)
         check(sha(donor) == donor_sha, "Donor changed unexpectedly")
         record = {"format": 1, "donor_sha256": donor_sha, "candidate_sha256": fingerprint,
                   "candidate_size": donor_size, "files": PINS, "entries": len(before),
+                  "config_replacements": config_replacements,
                   "metadata_verified": True, "symlink_mode_normalizations": normalized,
                   "core": CORE, "hal": HAL,
                   "avb_footer": False, "vbmeta_policy": "retain existing donor bytes",
@@ -264,7 +318,8 @@ def make_vendor(args):
         published.append(out)
         export_new(receipt, report, uid, gid)
         published.append(report)
-        print("Verified exactly eight replacement file hashes. Other contents and metadata match, except recorded symlink-mode normalization.")
+        print("Verified eight V5 binary hashes and", len(config_replacements),
+              "guarded resolution config replacement(s). Other contents and metadata match, except recorded symlink-mode normalization.")
         print("Vendor:", out, "\nSHA256:", fingerprint, "\nReport:", report)
     except BaseException:
         for p in published:
@@ -366,6 +421,10 @@ def apply_overlay(root, host_bin, w, images, expected, archive):
         "--vendor-1156", "--donor", stock, "--archive", archive, "--bin", host_bin,
         "--output", candidate, "--report", receipt)
     record = json.loads(receipt.read_text())
+    _, config_replacements = resolution_replacement(stock_tree)
+    check(record.get("config_replacements") == config_replacements,
+          "Invalid guarded resolution config receipt")
+    allowed = {**PINS, **{rel: rec["sha256"] for rel, rec in config_replacements.items()}}
     check(record.get("format") == 1 and record.get("donor_sha256") == NEW_VENDOR["sha256"]
           and record.get("files") == PINS and record.get("metadata_verified") is True
           and record.get("candidate_size") == NEW_VENDOR["size"] and record.get("avb_footer") is False
@@ -378,14 +437,14 @@ def apply_overlay(root, host_bin, w, images, expected, archive):
     check(sha(vendor) == record["candidate_sha256"], "Candidate copy mismatch")
     shutil.rmtree(w/"VENDOR")
     run(host_bin/"fsck.erofs", "--extract="+str(w/"VENDOR"), vendor)
-    matched(before, inventory(w/"VENDOR", metadata=False), PINS)
+    matched(before, inventory(w/"VENDOR", metadata=False), allowed)
     expected["vendor"] = (NEW_VENDOR["size"], record["candidate_sha256"])
     record.update(source_vendor_sha256=DONOR_SHA, delta_sha256=delta_hash, vendor_input_method=method,
                   baseline="11.5.6MR1-GB-vendor-only",
                   unchanged_partitions=sorted(n for n in expected if n != "vendor"))
     receipt.write_text(json.dumps(record, indent=2, sort_keys=True)+"\n")
     shutil.rmtree(stock_tree)
-    print("Verified exact stock 11.5.6 + eight V5 files. Other partition hashes unchanged.", flush=True)
+    print("Verified exact stock 11.5.6 + eight V5 files + one guarded resolution XML. Other partition hashes unchanged.", flush=True)
     return receipt
 
 

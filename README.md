@@ -209,3 +209,25 @@ The stock **REDMAGIC OS 11.0.18 GB** baseline and the appropriate unlocked/Orang
 - **ZTE/Nubia/REDMAGIC** — original firmware and vendor components; **Coding-BR/WildKernels** — prebuilt kernel work.
 
 The shoulder-trigger merged-touch engine includes work from [RedMagic Trigger Bridge](https://github.com/austineyoung2000/Redmagic-Trigger-Bridge) (GPL-3.0). Historical A16/LOS and Evolution X material remains in Git history and in explicitly marked legacy patch documentation; do not use those manifests or instructions for this branch.
+
+## Experimental guarded screen resolution (NX809J only)
+
+Use the matching experimental local manifest from this branch; it pins Frameworks and Settings.
+The existing 11.5.6 donor, V5 eight binary pins, source projects, vendor and kernel revisions are
+unchanged. The experimental hybrid vendor builder additionally appends one validated canoe
+resolution entry to the exact pinned donor XML, verifies its separate receipt and all other
+filesystem entries, and leaves the original V5 contract intact.
+
+Settings > Display > Screen resolution: High = 1064 × 2352, Max = 1216 × 2688.
+Both use the real advertised refresh-rate floats. The independent system-server trial watchdog
+arms a 45-second deadline before changing modes. Keep confirms only an active low mode, for
+this boot session. Revert/Max restores native and the saved forced density. Timeout restores
+native and requests at most one recovery reboot. Interrupted sessions recover from a durable
+journal; Settings process death or user switch reverts unconfirmed trials. Hardware boot-mode
+persistence for low modes is blocked. No KernelSU module is required; disable/remove the old
+resolution module before booting this experiment. This is not guaranteed recovery from a
+kernel hang; retain a known-good EDL/recovery path.
+
+Before release: compile the full target, boot and verify all four rates on both resolutions,
+Keep/Revert/expiry, process death, forced-density variations, user switch, restart, UDC and
+fingerprint. Do not merge upstream until device tests and Pixel regression checks pass.

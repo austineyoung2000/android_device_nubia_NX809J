@@ -29,6 +29,11 @@ STOCK = ("libcamera_metadata", "libskia")
 API = "202504"
 def rel(module):
     return Path("lib64") / (module + ".so")
+
+def install_package(module):
+    # vendor:true, not a vendor_available dual-variant module.
+    # Kati exports the unsuffixed Wi-Fi keystore package name.
+    return module if module == "libkeystore-wifi-hidl" else module + ".vendor"
 PATHS = {Path("vendor") / rel(n) for n in (*SOURCE, *STOCK)}
 
 def need(condition, message):
@@ -84,7 +89,7 @@ def generate(stage, dump, policy):
         f.write("\n# Stock ELF closure: explicit source vendor variants and exact stock-only libraries.\n")
         for path, entry in policy["libraries"].items():
             if entry["owner"] == "source-vendor-module":
-                f.write("PRODUCT_PACKAGES += " + entry["module"] + ".vendor\n")
+                f.write("PRODUCT_PACKAGES += " + install_package(entry["module"]) + "\n")
             else:
                 dest = stage / "stock-runtime" / path
                 need(not dest.exists() and not dest.is_symlink(), "Duplicate stock-runtime path: " + path)
@@ -103,10 +108,15 @@ def verify_candidate(work):
     mk = (stage / "NX809J-vendor.mk").read_text()
     for path, entry in policy["libraries"].items():
         if entry["owner"] == "source-vendor-module":
-            need("PRODUCT_PACKAGES += " + entry["module"] + ".vendor\n" in mk,
+            need("PRODUCT_PACKAGES += " + install_package(entry["module"]) + "\n" in mk,
                  "Missing source package selection: " + path)
-            need((Path(entry["provider"]) / "Android.bp").is_file(),
-                 "Missing source provider: " + entry["provider"])
+            source_bp = Path(entry["provider"]) / "Android.bp"
+            need(source_bp.is_file(), "Missing source provider: " + entry["provider"])
+            if entry["module"] == "libkeystore-wifi-hidl":
+                blocks = re.findall(r"(?m)^cc_library(?:_shared)?\s*\{\n[\s\S]*?^\}", source_bp.read_text())
+                matches = [b for b in blocks if 'name: "libkeystore-wifi-hidl",' in b]
+                need(len(matches) == 1 and re.search(r"\bvendor:\s*true\s*,", matches[0]),
+                     "Wi-Fi keystore is no longer vendor-specific; review package name")
         else:
             f = stage / "stock-runtime" / path
             need(regular(f) and digest(f) == entry["stock_sha256"], "Bad stock copy: " + path)

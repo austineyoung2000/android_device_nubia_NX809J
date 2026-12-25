@@ -11,6 +11,7 @@ import subprocess
 import sys
 from bt_config_policy import PROVIDERS as BT_CONFIG_PROVIDERS, receipts as bt_receipts
 from mapper_vintf import attach_stock_fragment, native_mapper_signature
+import dependency_policy as dependency
 
 DEVICE = Path("device/nubia/NX809J")
 VENDOR = Path("vendor/nubia/NX809J")
@@ -451,11 +452,19 @@ def main():
     }
     require(len(source_runtime) == len(SOURCE_RUNTIME_LIBRARIES), "Missing stock source-owned runtime library")
     retention = retained_runtime(device, dump, blobs, direct, v5)
+    require(not dependency.PATHS.intersection(set(blobs) | set(direct) | v5 | set(SOURCE_INTERFACES) | set(SOURCE_CONFIGS) | set(SOURCE_RUNTIME_LIBRARIES)),
+            "Runtime dependency paths overlap existing owners")
+    dependency_receipt = dependency.receipt(dump)
+    require(set(dependency_receipt["libraries"]) <= set(retention["remaining_review"]),
+            "Dependency paths not in reviewed omission inventory")
+    if reused:
+        require(previous.get("runtime_dependency_policy") == dependency_receipt,
+                "Fresh stock extraction required for newly reviewed dependency paths")
     if reused:
         require(previous.get("runtime_retention") == retention,
                 "Earlier dump has no matching runtime-retention receipts; run fresh extraction")
     selected = (set(blobs.values()) | v5 | set(direct) | set(SOURCE_INTERFACES) | set(SOURCE_CONFIGS)
-                | set(SOURCE_RUNTIME_LIBRARIES) | {Path("vendor") / name for name in list(retention["configs"]) + list(retention["symlinks"])})
+                | set(SOURCE_RUNTIME_LIBRARIES) | dependency.PATHS | {Path("vendor") / name for name in list(retention["configs"]) + list(retention["symlinks"])})
     stock_unlisted = []
     for base, dirs, files in os.walk(dump / "vendor", followlinks=False):
         for name in files + [d for d in dirs if (Path(base) / d).is_symlink()]:
@@ -474,6 +483,7 @@ def main():
         "source_config_replacements": source_configs,
         "source_runtime_replacements": source_runtime,
         "runtime_retention": retention,
+        "runtime_dependency_policy": dependency_receipt,
         "unresolved_direct_device_paths": sorted(direct_review),
         "input_sha256": expected["sha256"], "device": "NX809J",
         "candidate_entries": len(blobs), "present": present, "missing": missing,
@@ -578,6 +588,7 @@ def main():
             "Unexpected source provider inventory")
     print("Existing RR RFS link modules:", len(report["source_rfs_symlink_providers"]),
           "existing CNE link:", len(report["source_cne_symlink_provider"]), flush=True)
+    dependency.generate(staged_vendor, dump, dependency_receipt)
     report["source_bt_config_providers"] = bt_receipts(retention["configs"])
     print("Retained five existing RR Bluetooth configuration providers with stock receipts.", flush=True)
     for name in retention["extract_utils_libraries"]:
@@ -626,4 +637,5 @@ if __name__ == "__main__":
         main()
     except (RuntimeError, OSError, ValueError, subprocess.CalledProcessError) as e:
         sys.exit("STOP: " + str(e))
+
 

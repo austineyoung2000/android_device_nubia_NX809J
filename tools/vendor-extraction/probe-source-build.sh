@@ -28,6 +28,7 @@ from pathlib import Path
 sys.path.insert(0, sys.argv[2])
 from mapper_vintf import native_mapper_signature, verify_prebuilt_fragment
 from bt_config_policy import verify_source as verify_bt_source
+from dependency_policy import verify_candidate
 work = Path(sys.argv[1])
 report = json.loads((work / "inventory.json").read_text())
 assert report["status"] == "generated-candidate-needs-build-and-runtime-review"
@@ -162,6 +163,7 @@ for bt_path, info in report["source_bt_config_providers"].items():
     assert "stock-runtime/" + bt_path not in generated_bp + generated_mk
     assert "PRODUCT_PACKAGES += " + info["module"] + "\n" in generated_mk
 print("Verified retained stock config, symlink and CNE library inputs.")
+verify_candidate(work)
 PY
 
 # The experimental device branch has only extractor/README/manifest changes
@@ -440,13 +442,34 @@ out.write_text(remove_source_fragment(source.read_text()))
 print("Prepared one-line mapper fragment ownership overlay:", out)
 PY_MAPPER
 
+# Preserve the actual Android 16 vendor board API property, using the build
+# system's dedicated property override rather than changing its compile API.
+BOARD_CONFIG="$SRC/device/nubia/NX809J/BoardConfig.mk"
+BOARD_PATCH=$(mktemp "$WORK/board-api-probe.XXXXXXXX.mk")
+python3 - "$SRC" "$BOARD_CONFIG" "$BOARD_PATCH" <<'PY_BOARD'
+import re, sys
+from pathlib import Path
+src, config, patched = map(Path, sys.argv[1:])
+soong_config = (src / "build/make/core/soong_config.mk").read_text()
+generator = (src / "build/soong/scripts/gen_build_prop.py").read_text()
+if not re.search(r"VendorApiLevelPropOverride,\s*\$\(BOARD_API_LEVEL_PROP_OVERRIDE\)", soong_config):
+    sys.exit("RR does not expose the expected board API property override")
+if "ro.board.api_level={config['VendorApiLevelPropOverride']}" not in generator:
+    sys.exit("RR does not generate the expected board API property")
+original = config.read_text()
+if re.search(r"(?m)^\s*BOARD_API_LEVEL_PROP_OVERRIDE\s*[:+?]?=", original):
+    sys.exit("Board API property override already defined; review")
+patched.write_text(original.rstrip() + "\n\n# NX809J 11.5.6 stock vendor board API property (probe only).\nBOARD_API_LEVEL_PROP_OVERRIDE := 202504\n")
+print("Verified RR property-only override support; prepared private board config overlay.")
+PY_BOARD
+
 command -v sudo >/dev/null
 command -v unshare >/dev/null
 echo "Building target $TARGET with isolated output: $OUT"
 echo "The existing vendor directory and legacy GPU JNI provider are only overlaid within a private mount namespace."
-sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" "$HEADER_BP" "$HEADER_PATCH" "$DEVICE_BP" "$DEVICE_PATCH" "$INIT_TARGET" "$INIT_PATCH" "$QSPA_MK" "$QSPA_PATCH" "$BT_PATCH" "$MAPPER_BP" "$MAPPER_PATCH" "$TOOLS_DIR" "$WORK" <<'ROOT'
+sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" "$HEADER_BP" "$HEADER_PATCH" "$DEVICE_BP" "$DEVICE_PATCH" "$INIT_TARGET" "$INIT_PATCH" "$QSPA_MK" "$QSPA_PATCH" "$BT_PATCH" "$MAPPER_BP" "$MAPPER_PATCH" "$TOOLS_DIR" "$WORK" "$BOARD_CONFIG" "$BOARD_PATCH" <<'ROOT'
 set -euo pipefail
-src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10} header_bp=${11} header_patch=${12} device_bp=${13} device_patch=${14} init_target=${15} init_patch=${16} qspa_mk=${17} qspa_patch=${18} bt_patch=${19} mapper_bp=${20} mapper_patch=${21} tools_dir=${22} work=${23}
+src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10} header_bp=${11} header_patch=${12} device_bp=${13} device_patch=${14} init_target=${15} init_patch=${16} qspa_mk=${17} qspa_patch=${18} bt_patch=${19} mapper_bp=${20} mapper_patch=${21} tools_dir=${22} work=${23} board_config=${24} board_patch=${25}
 mount --bind "$candidate" "$mountpoint"
 mount -o remount,bind,ro "$mountpoint"
 bt_input="$src/hardware/interfaces/bluetooth/audio/utils/le_audio_configuration_set"
@@ -457,6 +480,7 @@ cleanup() {
             umount "$bt_input/audio_set_$kind.json" || true
         fi
     done
+    umount "$board_config" || true
     umount "$mapper_bp" || true
     umount "$qspa_mk" || true
     umount "$init_target" || true
@@ -466,6 +490,9 @@ cleanup() {
     umount "$mountpoint" || true
 }
 trap cleanup EXIT
+mount --bind "$board_patch" "$board_config"
+mount -o remount,bind,ro "$board_config"
+echo "NX809J stock board API property override active inside probe only."
 mount --bind "$header_patch" "$header_bp"
 mount -o remount,bind,ro "$header_bp"
 echo "NX809J standard kernel header genrule overlay active inside probe only."
@@ -506,6 +533,7 @@ m nothing
 python3 "$3/audit-copy-owners.py" --work "$4" \
     --installs "$OUT_DIR/soong/installs-lineage_NX809J.mk" \
     --out "$4/copy-owner-preflight.json" --require-retained-providers
+python3 "$3/dependency_policy.py" graph "$4" "$OUT_DIR/soong/installs-lineage_NX809J.mk"
 if [[ "$2" == vendorimage ]]; then
     m "$2" flatc
 fi
@@ -536,7 +564,9 @@ else
     [[ -s "$PRODUCT/vendor.img" && -d "$PRODUCT/vendor" ]] ||
         { echo "Build returned success but vendor image or staging directory is missing" >&2; exit 1; }
     python3 "$TOOLS_DIR/audit-installed.py" --work "$WORK" --product "$PRODUCT"
+    python3 "$TOOLS_DIR/dependency_policy.py" installed "$WORK" "$PRODUCT"
     echo "Source vendor image built. No release OTA, flashing or production artifact pruning requested."
 fi
+
 
 

@@ -8,17 +8,30 @@ import re
 import sys
 
 def duplicate_recipes(path):
-    # Kati's duplicate-target diagnostic refers to a concrete file rule in
-    # installs-*.mk. Distinguish repeated prerequisite-only rules from recipes.
+    # Soong emits both concrete rules and checked VINTF copy macros. Kati
+    # expands the latter into installation recipes, so count their targets
+    # as well. Repeated prerequisite-only rules are not recipes.
     target_rule = re.compile(r"^([^\s:]+/target/product/NX809J/vendor/([^\s:]+)):(?![=])(?:\s|$)")
+    vintf_macro = re.compile(
+        r"^\s*\$\(eval\s+\$\(call\s+copy-vintf-manifest-checked,\s*"
+        r"([^,\r\n]+?)\s*,\s*([^\s,()]+/target/product/NX809J/vendor/([^\s,()]+))\s*\)\)\s*$")
     records = defaultdict(list)
     pending = None
     continuation = False
     with path.open(errors="replace") as stream:
         for lineno, line in enumerate(stream, 1):
+            macro = vintf_macro.match(line)
+            if macro:
+                records[macro.group(3)].append({
+                    "line": lineno, "rule": line.rstrip(), "kind": "checked-vintf-copy-macro",
+                    "source": macro.group(1), "recipe": [line.rstrip()],
+                })
+                pending = None
+                continuation = False
+                continue
             match = target_rule.match(line)
             if match:
-                pending = {"line": lineno, "rule": line.rstrip(), "recipe": []}
+                pending = {"line": lineno, "rule": line.rstrip(), "kind": "explicit-rule", "recipe": []}
                 records[match.group(2)].append(pending)
                 continuation = line.rstrip().endswith("\\")
                 if ";" in line:
@@ -82,9 +95,17 @@ def main():
         mapper_path = "etc/vintf/manifest/mapper.qti.xml"
         if set(duplicates) != {mapper_path} or len(duplicates[mapper_path]) != 2:
             sys.exit("Mapper duplicate was not the sole identified collision; review report before rebuilding.")
-        for rule in duplicates[mapper_path]:
+        rules = duplicates[mapper_path]
+        for rule in rules:
             print(rule["line"], rule["rule"])
             print("\n".join(rule["recipe"]))
+        explicit = [r for r in rules if r["kind"] == "explicit-rule"]
+        macros = [r for r in rules if r["kind"] == "checked-vintf-copy-macro"]
+        if (len(explicit) != 1 or
+                "/vendor/nubia/NX809J/nx809j_stock_mapper_vintf_fragment/" not in explicit[0]["rule"] or
+                len(macros) != 1 or
+                macros[0]["source"] != "hardware/qcom-caf/sm8850/display/hal/gralloc/mapper.qti.xml"):
+            sys.exit("Mapper owners differ from the reviewed generated stock fragment and pinned RR mapper source.")
         print("Verified previous graph has only the known mapper VINTF destination collision.")
         return
     if args.expect_retention_collisions:

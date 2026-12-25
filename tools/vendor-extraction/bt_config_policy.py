@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 
 BASE = Path("hardware/interfaces/bluetooth/audio/utils")
 REVISION = "a0221f11248a924532444fc7de85d41998b9fe1e"
@@ -77,20 +78,42 @@ def verify_source(root, recorded, stock_hashes, candidate):
     # Both JSON source inputs will be bound read-only inside the isolated build.
     print("Verified pinned RR Bluetooth source providers, stock HFP parity, and both stock LE Audio JSON inputs.")
 
+# The exact 11.5.6 stock default JSON fails strict compilation with its
+# original configuration BFBS under RR flatc 25.1.24. This is a reviewed
+# baseline diagnostic, never an exception for the candidate/source schemas.
+KNOWN_STOCK_CONFIG_BFBS = "3fb8ca6deb8180709d7ba04bc667e6d745a6f12d9b05753066c19b04e7a18a25"
+KNOWN_STOCK_CONFIG_JSON = "c0c7d68490199d1c5d79d13136b4347b7343e230ec586f9bfc007d080a25e306"
+KNOWN_STOCK_ERROR = "required field is missing: codec_specific_metadata in AudioSetConfigurations"
+
+
+def known_stock_baseline_issue(kind, label, schema_hash, json_hash, version, proc):
+    return (kind == "configurations" and label == "original-stock-binary-schema"
+            and schema_hash == KNOWN_STOCK_CONFIG_BFBS and json_hash == KNOWN_STOCK_CONFIG_JSON
+            and version == "flatc version 25.1.24" and proc.returncode == 1
+            and not proc.stdout.strip()
+            and len([line for line in proc.stderr.splitlines()
+                     if "error:" in line and line.strip() != "error:"]) == 1
+            and any(line.strip().endswith("error: " + KNOWN_STOCK_ERROR)
+                    for line in proc.stderr.splitlines()))
+
+
 def verify_installed(root, product, work, recorded):
     """Verify installed source providers, stock data and usable binary schemas."""
     stage = product / "vendor"
     out = product.parents[2]
     stock = work / "source-root/vendor/nubia/NX809J/stock-runtime"
-    generate_dir = work / "bluetooth-schema-validation"
-    generate_dir.mkdir(exist_ok=True)
+    generate_dir = Path(tempfile.mkdtemp(prefix="bluetooth-schema-validation-", dir=work))
     host_flatc = out / "host/linux-x86/bin/flatc"
     report = {"status": "static-bluetooth-schema-audit-not-runtime-validation",
-              "files": {}, "failures": []}
+              "files": {}, "failures": [], "stock_baseline_diagnostics": [],
+              "compiled_output_directory": str(generate_dir)}
     if not os.access(host_flatc, os.X_OK):
         report["failures"].append("missing-built-flatc")
         return report
     report["flatc_version"] = subprocess.check_output([str(host_flatc), "--version"], text=True).strip()
+    if set(recorded) != set(PROVIDERS):
+        report["failures"].append("unexpected-provider-inventory")
+        return report
     for rel, info in recorded.items():
         installed = stage / rel
         result = dict(info, installed_sha256=None, stock_match=False)
@@ -111,7 +134,13 @@ def verify_installed(root, product, work, recorded):
             if result["source_intermediate_sha256"] != result["installed_sha256"]:
                 raise ValueError("generated schema install differs from source module")
             kind = "configurations" if "configurations" in rel else "scenarios"
-            stock_json = stock / f"etc/aidl/le_audio/aidl_default_audio_set_{kind}.json"
+            json_rel = f"etc/aidl/le_audio/aidl_default_audio_set_{kind}.json"
+            stock_json = stock / json_rel
+            json_hash = sha(stock_json)
+            if json_hash != recorded[json_rel]["stock_sha256"] or sha(stage / json_rel) != json_hash:
+                raise ValueError("Stock and installed JSON receipts differ")
+            if sha(root / BASE / info["schema"]) != SOURCE_HASHES[info["schema"]]:
+                raise ValueError("Pinned source schema changed")
             for label, schema in (
                 ("source-schema", root / BASE / info["schema"]),
                 ("installed-binary-schema", installed),
@@ -128,13 +157,27 @@ def verify_installed(root, product, work, recorded):
                 result[label] = {"returncode": proc.returncode,
                                  "stdout": proc.stdout, "stderr": proc.stderr}
                 if proc.returncode:
+                    if known_stock_baseline_issue(kind, label, info["stock_sha256"],
+                                                   json_hash, report["flatc_version"], proc):
+                        result[label]["classification"] = "reviewed-stock-baseline-incompatibility"
+                        report["stock_baseline_diagnostics"].append({
+                            "path": rel, "schema_sha256": info["stock_sha256"],
+                            "json_sha256": json_hash, "error": KNOWN_STOCK_ERROR,
+                            "scope": "original stock BFBS and stock default JSON under RR flatc only",
+                        })
+                        continue
                     raise ValueError("stock JSON failed " + label)
                 binary = dest / (stock_json.stem + ".bin")
                 if not binary.is_file() or not binary.stat().st_size:
                     raise ValueError("no compiled JSON from " + label)
                 result[label]["compiled_sha256"] = sha(binary)
+            if (result["source-schema"]["compiled_sha256"] !=
+                    result["installed-binary-schema"]["compiled_sha256"]):
+                raise ValueError("RR source and installed schema compiled different bytes")
+            result["rr_compiled_byte_parity"] = True
             result["validated"] = True
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             result["error"] = str(exc)
             report["failures"].append(rel)
     return report
+

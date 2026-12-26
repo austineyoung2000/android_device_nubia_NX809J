@@ -36,3 +36,12 @@
 
 # Logdump partition
 /dev/block/bootdevice/by-name/logdump                   u:object_r:logdump_block_device:s0
+
+# 11.5.6 donor labels verified in the mounted vendor and missing from the
+# failed source vendor. All three exec types and init transitions already
+# exist in the compiled 202604 policy; do not introduce new allow rules.
+/(vendor|system/vendor)/bin/hw/android\.hardware\.ir-service             u:object_r:hal_ir_default_exec:s0
+/(vendor|system/vendor)/bin/hw/android\.hardware\.nfc-service-aidl     u:object_r:hal_nfc_default_exec:s0
+/(vendor|system/vendor)/bin/init\.zte\.post_boot\.sh                    u:object_r:vendor_qti_init_shell_exec:s0
+/(vendor|system/vendor)/bin/start_wifi_sniffer_log\.sh                  u:object_r:vendor_qti_init_shell_exec:s0
+/(vendor|system/vendor)/bin/stop_wifi_sniffer_log\.sh                   u:object_r:vendor_qti_init_shell_exec:s0

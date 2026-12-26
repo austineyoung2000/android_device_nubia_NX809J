@@ -474,7 +474,17 @@ done < <(python3 "$TOOLS_DIR/source-vintf-owners.py" packages)
 # The image root, not PRODUCT_OUT staging, must own the firmware mount directories.
 python3 "$TOOLS_DIR/boot_contract_policy.py" verify "$WORK"
 # Check the selected device config as well as the actual donor metadata before work.
-python3 "$TOOLS_DIR/boot_contract_policy.py" owner-config "$SRC/device/nubia/NX809J/config.fs"
+# Use the exact policy and ownership config that were compiled/audited, not
+# the production checkout. These files are mounted only inside the probe.
+POLICY_COMMIT=e42a195355301c3333d831aec6da80b33be7a5bd
+POLICY_PATCH=$(mktemp -d "$WORK/native-policy-probe.XXXXXXXX")
+git -C "$SRC/device/nubia/NX809J" archive "$POLICY_COMMIT" sepolicy config.fs |
+    tar -xf - -C "$POLICY_PATCH"
+python3 "$TOOLS_DIR/boot_contract_policy.py" owner-config "$POLICY_PATCH/config.fs"
+[[ -d "$POLICY_PATCH/sepolicy" && -f "$POLICY_PATCH/config.fs" ]]
+PLATFORM_PRODUCT="$SRC/out/target/product/NX809J"
+SECILC="$SRC/out/nx809j-policy-only/host/linux-x86/bin/secilc"
+[[ -s "$PLATFORM_PRODUCT/system/etc/selinux/plat_sepolicy.cil" && -x "$SECILC" ]]
 sudo env PYTHONDONTWRITEBYTECODE=1 python3 "$TOOLS_DIR/boot_contract_policy.py" metadata-preflight "$WORK/images/vendor.img"
 FSGEN="$SRC/build/soong/fsgen/filesystem_creator.go"
 FSGEN_PATCH=$(mktemp "$WORK/fsgen-nx809j-probe.XXXXXXXX")
@@ -484,9 +494,9 @@ command -v sudo >/dev/null
 command -v unshare >/dev/null
 echo "Building target $TARGET with isolated output: $OUT"
 echo "The existing vendor directory and legacy GPU JNI provider are only overlaid within a private mount namespace."
-sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" "$HEADER_BP" "$HEADER_PATCH" "$DEVICE_BP" "$DEVICE_PATCH" "$INIT_TARGET" "$INIT_PATCH" "$QSPA_MK" "$QSPA_PATCH" "$BT_PATCH" "$MAPPER_BP" "$MAPPER_PATCH" "$TOOLS_DIR" "$WORK" "$BOARD_CONFIG" "$BOARD_PATCH" "$FSGEN" "$FSGEN_PATCH" "$VINTF_PATCH" <<'ROOT'
+sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" "$HEADER_BP" "$HEADER_PATCH" "$DEVICE_BP" "$DEVICE_PATCH" "$INIT_TARGET" "$INIT_PATCH" "$QSPA_MK" "$QSPA_PATCH" "$BT_PATCH" "$MAPPER_BP" "$MAPPER_PATCH" "$TOOLS_DIR" "$WORK" "$BOARD_CONFIG" "$BOARD_PATCH" "$FSGEN" "$FSGEN_PATCH" "$VINTF_PATCH" "$POLICY_PATCH" <<'ROOT'
 set -euo pipefail
-src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10} header_bp=${11} header_patch=${12} device_bp=${13} device_patch=${14} init_target=${15} init_patch=${16} qspa_mk=${17} qspa_patch=${18} bt_patch=${19} mapper_bp=${20} mapper_patch=${21} tools_dir=${22} work=${23} board_config=${24} board_patch=${25} fsgen=${26} fsgen_patch=${27} vintf_patch=${28}
+src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10} header_bp=${11} header_patch=${12} device_bp=${13} device_patch=${14} init_target=${15} init_patch=${16} qspa_mk=${17} qspa_patch=${18} bt_patch=${19} mapper_bp=${20} mapper_patch=${21} tools_dir=${22} work=${23} board_config=${24} board_patch=${25} fsgen=${26} fsgen_patch=${27} vintf_patch=${28} policy_patch=${29}
 mount --bind "$candidate" "$mountpoint"
 mount -o remount,bind,ro "$mountpoint"
 bt_input="$src/hardware/interfaces/bluetooth/audio/utils/le_audio_configuration_set"
@@ -500,6 +510,8 @@ cleanup() {
             umount "$bt_input/audio_set_$kind.json" || true
         fi
     done
+    umount "$src/device/nubia/NX809J/config.fs" || true
+    umount "$src/device/nubia/NX809J/sepolicy" || true
     umount "$fsgen" || true
     umount "$board_config" || true
     umount "$mapper_bp" || true
@@ -513,6 +525,11 @@ cleanup() {
 mapfile -t vintf_overlays < <(find "$vintf_patch" -type f -name Android.bp | sort)
 [[ ${#vintf_overlays[@]} == 4 ]]
 trap cleanup EXIT
+for rel in sepolicy config.fs; do
+    mount --bind "$policy_patch/$rel" "$src/device/nubia/NX809J/$rel"
+    mount -o remount,bind,ro "$src/device/nubia/NX809J/$rel"
+done
+echo "Validated NX809J native policy and ownership config active inside private probe only."
 for bp in "${vintf_overlays[@]}"; do
     mount --bind "$bp" "$src/${bp#"$vintf_patch/"}"
     mount -o remount,bind,ro "$src/${bp#"$vintf_patch/"}"
@@ -566,6 +583,16 @@ python3 "$3/dependency_policy.py" graph "$4" "$OUT_DIR/soong/installs-lineage_NX
 python3 "$3/boot_contract_policy.py" graph "$4" "$OUT_DIR/soong/installs-lineage_NX809J.mk"
 python3 "$3/source-vintf-owners.py" graph "$OUT_DIR/soong/installs-lineage_NX809J.mk"
 if [[ "$2" == vendorimage ]]; then
+    # Stop before expensive image compilation if the real probe overlays do
+    # not reproduce the independently strict-linked native source policy.
+    m vendor_sepolicy.cil vendor_file_contexts vendor_service_contexts \
+        vendor_hwservice_contexts vendor_property_contexts plat_pub_versioned.cil \
+        plat_sepolicy_vers.txt genfs_labels_version.txt \
+        vendor_keystore2_key_contexts vendor_tee_service_contexts
+    python3 "$3/boot_contract_policy.py" native-preflight \
+        "$OUT_DIR/target/product/NX809J/vendor" \
+        "$PWD/out/target/product/NX809J" \
+        "$PWD/out/nx809j-policy-only/host/linux-x86/bin/secilc"
     m "$2" flatc
 fi
 ' _ "$src" "$target" "$tools_dir" "$work"
@@ -599,7 +626,8 @@ else
     python3 "$TOOLS_DIR/dependency_policy.py" installed "$WORK" "$PRODUCT" || audit_rc=1
     # Inspect the final read-only EROFS filesystem, even if staging audits pass.
     # A property-only board API override does not migrate compiled SELinux policy.
-    sudo env PYTHONDONTWRITEBYTECODE=1 python3 "$TOOLS_DIR/boot_contract_policy.py" audit "$WORK/images/vendor.img" "$PRODUCT/vendor.img" |
+    sudo env PYTHONDONTWRITEBYTECODE=1 python3 "$TOOLS_DIR/boot_contract_policy.py" audit "$WORK/images/vendor.img" "$PRODUCT/vendor.img" \
+        --platform-product "$PLATFORM_PRODUCT" --secilc "$SECILC" |
         tee "$WORK/mounted-boot-contract.json" || audit_rc=1
     [[ "$audit_rc" == 0 ]] || { echo "Static vendor contract failed; do not package or flash." >&2; exit 1; }
     echo "Source vendor image passed static contract only; boot remains unverified."

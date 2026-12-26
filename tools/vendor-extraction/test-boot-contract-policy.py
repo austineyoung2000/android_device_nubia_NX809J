@@ -201,6 +201,46 @@ class ContractTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 policy.stock_contract(root, candidate)
 
+    def test_native_policy_contract_is_fail_closed(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            directory = root/"etc/selinux"
+            directory.mkdir(parents=True)
+            with patch.object(policy, "NATIVE_POLICY", {
+                "vendor_sepolicy.cil": hashlib.sha256(b"(type demo)\n").hexdigest(),
+                "vendor_file_contexts": hashlib.sha256(b"/a label\n").hexdigest(),
+            }):
+                (directory/"vendor_sepolicy.cil").write_text(";; compiler path A\n(type demo)\n")
+                (directory/"vendor_file_contexts").write_text("/a label\n")
+                for rel in policy.VERSIONS:
+                    (root/rel).write_text("202604\n")
+                for rel in policy.NATIVE_EMPTY_CONTEXTS:
+                    (root/rel).write_text("# compiler path\n")
+                self.assertEqual(policy.native_policy_errors(root), [])
+                (directory/"vendor_sepolicy.cil").write_text(";; compiler path B\n(type demo)\n")
+                self.assertEqual(policy.native_policy_errors(root), [])
+                (directory/"vendor_file_contexts").write_text("#line 1 path B\n/a label\n")
+                self.assertEqual(policy.native_policy_errors(root), [])
+                (directory/"vendor_sepolicy.cil").write_text("(type altered)\n")
+                self.assertTrue(policy.native_policy_errors(root))
+                (directory/"vendor_sepolicy.cil").write_text("(type demo)\n")
+                (root/next(iter(policy.NATIVE_EMPTY_CONTEXTS))).write_text("active label\n")
+                self.assertTrue(policy.native_policy_errors(root))
+                (directory/"vendor_file_contexts").unlink()
+                self.assertTrue(policy.native_policy_errors(root))
+
+    def test_verified_native_policy_does_not_waive_other_metadata(self):
+        donor = {rel: {"type": stat.S_IFREG, "sha256": "stock"} for rel in policy.NATIVE_POLICY_PATHS}
+        donor["etc/selinux/vendor_seapp_contexts"] = {"type": stat.S_IFREG, "sha256": "stock"}
+        candidate = {rel: dict(record, sha256="native") for rel, record in donor.items()}
+        candidate["etc/selinux/vendor_sepolicy.cil"]["uid"] = 99
+        errors = policy.contract_differences(donor, candidate, {}, native_verified=True)
+        self.assertIn("etc/selinux/vendor_sepolicy.cil: uid", errors)
+        self.assertIn("stock policy file differs: etc/selinux/vendor_seapp_contexts", errors)
+        self.assertNotIn("stock policy file differs: etc/selinux/vendor_sepolicy.cil", errors)
+        self.assertIn("stock policy file differs: etc/selinux/vendor_sepolicy.cil",
+                      policy.contract_differences(donor, candidate, {}))
+
     def test_fstab_and_rpmb_effective_rules(self):
         with tempfile.TemporaryDirectory() as td:
             a, b = Path(td)/"a", Path(td)/"b"

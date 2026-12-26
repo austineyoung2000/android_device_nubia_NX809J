@@ -397,3 +397,10 @@ successful link is only a syntactic/policydb compatibility test, not proof
 of runtime permissions, actual on-device cache selection, or boot. Do not
 change the platform board API, manually rewrite version strings or ship a
 new image from this audit.
+
+
+### Native Android 17 policy checkpoint (NX809J only)
+
+The isolated policy build at device commit `e42a195355301c3333d831aec6da80b33be7a5bd` passed Android's native neverallow checks, generated vendor CIL and four context files, and emitted an ODM precompiled policy. A separate strict link against the existing RR platform produced the identical binary SHA-256 `302fcb456da59cbea02bc7ed3416769be7199fd58a603abadaedc03e02445721`. The compiled CIL contains all five restored init transitions; the public versioned CIL differs from the prior source probe only in the compiler-generated path comment. This validates source compilation and policy linking, not boot.
+
+The probe now privately mounts that exact audited device sepolicy and config.fs, leaving the checkout untouched. Before vendorimage it compiles the native policy targets and checks all six validated generated files (ignoring full-line comments only), the 202604 policy/genfs versions, the previously empty key/TEE contexts, and the strict-link binary digest against the existing platform. Image audit repeats these checks against the mounted vendor. The legacy stock-only contract remains the default for direct audit calls without native inputs. All other metadata, unreviewed auxiliary policy files, runtime configs, service closure and V5 checks remain mandatory; no release or flash approval is implied. The remaining MAC permissions, seapp/vendor service-manager context differences and unmatched stock executable/library labels must still be reviewed; do not force stock 202504 policy into the 202604 source build or disable neverallows.

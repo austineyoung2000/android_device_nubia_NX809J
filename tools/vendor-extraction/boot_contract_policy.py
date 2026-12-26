@@ -98,6 +98,70 @@ def verify_owner_config(path):
 
 CONFIG = "etc/qspa_application_packages.xml"
 VERSIONS = ("etc/selinux/plat_sepolicy_vers.txt", "etc/selinux/genfs_labels_version.txt")
+# Native compile of e42a195, strict link against the existing RR platform.
+# Only full-line comments are ignored in CIL and compiled contexts. All
+# semantic statements and context ordering are pinned.
+NATIVE_POLICY_COMMIT = "e42a195355301c3333d831aec6da80b33be7a5bd"
+NATIVE_POLICY = {
+    "vendor_file_contexts": "bed5b6574d1dc7e6cc8ee4bacf63e56ab2a2ccf9286a1eb754c60eb86bd6e712",
+    "vendor_hwservice_contexts": "1b039eb6d09e723ba92150f49d3c57e83a6983e5ef42e5d564a3e35b9c373f51",
+    "vendor_property_contexts": "ca3b461406522ca8c90ff639cb63f552433990d63b4d1b87b89786d21c85dc2f",
+    "vendor_sepolicy.cil": "2b8238ffe25a093c2bba46039b16b2f284556f421d7132366d63a306e278053e",
+    "vendor_service_contexts": "4a6ac1c5b1cb7b04947d76d8577665b2f1046096af977364efae9dca29856925",
+    "plat_pub_versioned.cil": "b8f426a9495d37fea872839bffe6e2ad6880df29279ded6120eb5f94c5ed6ff0",
+}
+NATIVE_BINARY_SHA = "302fcb456da59cbea02bc7ed3416769be7199fd58a603abadaedc03e02445721"
+NATIVE_EMPTY_CONTEXTS = {"etc/selinux/vendor_keystore2_key_contexts", "etc/selinux/vendor_tee_service_contexts"}
+NATIVE_POLICY_PATHS = {"etc/selinux/" + name for name in NATIVE_POLICY} | set(VERSIONS) | NATIVE_EMPTY_CONTEXTS
+
+
+def native_policy_digest(path):
+    data = path.read_bytes()
+    if path.suffix == ".cil":
+        data = b"\n".join(l for l in data.splitlines() if not l.lstrip().startswith(b";")) + b"\n"
+    elif path.name.endswith("_contexts"):
+        data = b"\n".join(l for l in data.splitlines() if not l.lstrip().startswith(b"#")) + b"\n"
+    return hashlib.sha256(data).hexdigest()
+
+
+def native_policy_errors(root):
+    errors = []
+    for name, digest in NATIVE_POLICY.items():
+        rel = "etc/selinux/" + name
+        try:
+            if native_policy_digest(regular(root, rel)) != digest:
+                errors.append("Native policy digest differs: " + rel)
+        except (ValueError, OSError) as exc:
+            errors.append(str(exc))
+    for rel in VERSIONS:
+        try:
+            if regular(root, rel).read_text().strip() != "202604":
+                errors.append("Native policy mapping version differs: " + rel)
+        except (ValueError, OSError) as exc:
+            errors.append(str(exc))
+    # Both pinned stock and failed source inputs had only comments here.
+    # Any active entry needs review; build-directory comments are not policy.
+    for rel in sorted(NATIVE_EMPTY_CONTEXTS):
+        try:
+            if effective_lines(regular(root, rel)):
+                errors.append("Previously empty native context has active entries: " + rel)
+        except (ValueError, OSError) as exc:
+            errors.append(str(exc))
+    return errors
+
+
+def strict_native_link(root, platform, secilc, output):
+    spec = importlib.util.spec_from_file_location("policy_link", Path(__file__).with_name("audit-policy-link.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mapping, genfs, files = mod.inputs(platform, root)
+    require(mapping == genfs == "202604", "Native mapping/genfs version mismatch")
+    result = mod.run_link(secilc, files, 30, output, False)
+    require(result["exit"] == 0, "Strict native policy link failed: " + result["log"])
+    require(result["output_sha256"] == NATIVE_BINARY_SHA,
+            "Strict linked native policy differs from validated binary; review platform and source changes")
+    return result
+
 MODULE = "nx809j_stock_qspa_vintf"
 ANCHOR = '\tcase "vendor":\n\t\tfsProps.Gen_aconfig_flags_pb = proptools.BoolPtr(true)'
 
@@ -325,7 +389,7 @@ def stock_contract(root, inventory):
     return receipt
 
 
-def contract_differences(stock, candidate, pins):
+def contract_differences(stock, candidate, pins, native_verified=False):
     """Review common filesystem metadata, missing contract nodes and V5 hashes."""
     errors = []
     for rel in STOCK_OWNER:
@@ -334,7 +398,7 @@ def contract_differences(stock, candidate, pins):
     for rel in MOUNT_DIRS:
         if candidate.get(rel, {}).get("type") != stat.S_IFDIR:
             errors.append("missing mount directory: " + rel)
-    for rel in QSPA + SERVICE_FILES + tuple(DIRECT_HAL) + tuple(p for v in DIRECT_HAL.values() for p in v[-2:]) + (CONFIG,) + VERSIONS:
+    for rel in QSPA + SERVICE_FILES + tuple(DIRECT_HAL) + tuple(p for v in DIRECT_HAL.values() for p in v[-2:]) + (CONFIG,) + (() if native_verified else VERSIONS):
         if stock.get(rel, {}).get("sha256") != candidate.get(rel, {}).get("sha256"):
             errors.append("stock runtime/policy file differs: " + rel)
     for rel, expected in pins.items():
@@ -352,7 +416,7 @@ def contract_differences(stock, candidate, pins):
         if fields:
             errors.append(rel + ": " + ", ".join(fields))
     for rel in sorted(stock):
-        if rel.startswith("etc/selinux/") and stock[rel].get("sha256") is not None:
+        if rel.startswith("etc/selinux/") and stock[rel].get("sha256") is not None and not (native_verified and rel in NATIVE_POLICY_PATHS):
             if candidate.get(rel, {}).get("sha256") != stock[rel]["sha256"]:
                 errors.append("stock policy file differs: " + rel)
     return errors
@@ -417,7 +481,7 @@ def metadata_preflight(stock):
             print("Mount remains active: " + str(temp), file=sys.stderr)
 
 
-def audit(stock, candidate):
+def audit(stock, candidate, platform=None, secilc=None):
     v5 = v5_helper()
     require(sha(stock) == v5.NEW_VENDOR["sha256"], "Stock input digest differs")
     temp = Path(tempfile.mkdtemp(prefix="nx809j-contract-", dir="/var/tmp"))
@@ -427,7 +491,22 @@ def audit(stock, candidate):
             stock_contract(a, before)
             service_receipt(a)
             direct_hal_receipt(a)
-            errors = contract_differences(before, after, v5.PINS)
+            errors = []
+            native = None
+            if platform is not None:
+                native_errors = native_policy_errors(b)
+                for rel in sorted(NATIVE_EMPTY_CONTEXTS):
+                    if effective_lines(regular(a, rel)):
+                        native_errors.append("Unexpected active donor context: " + rel)
+                if not native_errors:
+                    try:
+                        native = strict_native_link(b, platform, secilc, temp/"native.policy")
+                    except (ValueError, OSError) as exc:
+                        native_errors.append(str(exc))
+                errors.extend(native_errors)
+            # Never waive metadata, runtime files, unreviewed auxiliary policy,
+            # or V5 hashes. Only substitute the proven native policy byte contract.
+            errors.extend(contract_differences(before, after, v5.PINS, native_verified=native is not None))
             errors.extend(runtime_config_differences(a, b))
             spec = importlib.util.spec_from_file_location("source_vintf", Path(__file__).with_name("source-vintf-owners.py"))
             source_vintf = importlib.util.module_from_spec(spec)
@@ -438,6 +517,7 @@ def audit(stock, candidate):
                 errors.append("Source VINTF installation: " + str(exc))
             result = {"status": "blocked" if errors else "static-contract-only-not-boot-verified",
                       "candidate_sha256": sha(candidate), "errors": errors,
+                      "native_policy_strict_link": native,
                       "stock_paths_missing": sorted(before.keys()-after.keys()),
                       "candidate_only_paths": sorted(after.keys()-before.keys())}
             print(json.dumps(result, indent=2), flush=True)
@@ -464,9 +544,15 @@ def main():
     config.add_argument("path", type=Path)
     meta = sub.add_parser("metadata-preflight")
     meta.add_argument("stock", type=Path)
+    preflight = sub.add_parser("native-preflight")
+    preflight.add_argument("vendor", type=Path)
+    preflight.add_argument("platform", type=Path)
+    preflight.add_argument("secilc", type=Path)
     check = sub.add_parser("audit")
     check.add_argument("stock", type=Path)
     check.add_argument("candidate", type=Path)
+    check.add_argument("--platform-product", type=Path)
+    check.add_argument("--secilc", type=Path)
     a = p.parse_args()
     if a.command == "fsgen":
         a.output.write_text(patch_fsgen(a.source.read_text()))
@@ -478,8 +564,17 @@ def main():
         verify_owner_config(a.path)
     elif a.command == "metadata-preflight":
         metadata_preflight(a.stock)
+    elif a.command == "native-preflight":
+        errors = native_policy_errors(a.vendor)
+        require(not errors, "Native policy verification failed: " + "; ".join(errors))
+        with tempfile.TemporaryDirectory(prefix="nx809j-native-policy-") as temp:
+            result = strict_native_link(a.vendor, a.platform, a.secilc, Path(temp)/"linked.policy")
+            print(json.dumps(result, indent=2), flush=True)
+        print("Native policy preflight passed; auxiliary contexts and image metadata still require review.")
     else:
-        return audit(a.stock, a.candidate)
+        require(bool(a.platform_product) == bool(a.secilc),
+                "Native policy audit requires both --platform-product and --secilc")
+        return audit(a.stock, a.candidate, a.platform_product, a.secilc)
     return 0
 
 if __name__ == "__main__":

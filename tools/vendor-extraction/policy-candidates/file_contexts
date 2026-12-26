@@ -1,0 +1,3 @@
+# NX809J only: exact donor matches. Do not install before source compilation.
+/(vendor|system/vendor)/bin/qrtr-lookup u:object_r:zte_qrtrlookup_exec:s0
+/(vendor|system/vendor)/bin/zte_diag_callback u:object_r:zsubdiagcallback_exec:s0

@@ -429,3 +429,62 @@ be refreshed after actual reviewed source-policy changes; do not bypass
 this guard or replace it with a permissive or generic domain. Auxiliary
 policy context differences and final image metadata also remain gates.
 This checkpoint is not a boot or AOD/fingerprint validation.
+
+### Strict compiler checkpoint: remaining sixteen (diagnostic, not installable)
+
+Rebuilt an unmodified modern secilc from the LineageOS android_external_selinux
+lineage-24.0 source commit `fbd5d3e731d34bc2ad6e5cacc43efa3a14a863c4`,
+checking all 161 source blobs against the Git tree. The host flex and m4
+were verified against their LineageOS prebuilt Git blobs
+`4c9a8561f5390829996c9fb70ba60bf8ad79fdc5` and
+`5990d4eeeabc2df8557cba3861e5d7de379f27e0`. The resulting secilc SHA-256
+was `5c2ddeb99b546f3bcfce2a703c5a4aa9e0b18492874553bd640bd2edab4191ad`.
+No compiler source or binaries are installed on the target or included here.
+The strict staged baseline exactly reproduced the previously validated
+native binary `302fcb456da59cbea02bc7ed3416769be7199fd58a603abadaedc03e02445721`.
+The live-platform strict baseline also passed with SHA-256
+`d30331790996a884e1590dafe6223d5b89970596e8d5abe9ff069e0f7a762f77`.
+
+The first combined projection exposed missing HAL attribute/resource
+dependencies for IFAA and the ZTE subsystem. Add those explicitly to the
+diagnostic groups (498 direct rules combined), then run the strict
+compiler with the original policy capabilities and neverallow checks
+enabled. Both staged and live profiles rejected exactly the reported
+stock direct-DSP rule for vendor_acoustic_default: ioctl/read/open on
+vendor_xdsp_device conflicts with the Qualcomm SM8850 domain.te:96
+neverallow. Do not relax that rule, assign the OEM daemon an unrelated
+privileged domain, or silently drop the permission and claim functional
+parity. A reduced acoustic diagnostic with that direct rule omitted links,
+but its closed-source daemon must still be shown to work; do not install it.
+
+All **15 non-acoustic domains** (453 direct rule statements) passed
+together on both staged and live policy profiles. Results are diagnostic
+compiled-policy compatibility, not permission to install or boot proof.
+
+| Strict probe | Projection SHA-256 | Result/output SHA-256 |
+| --- | --- | --- |
+| All 16, staged and live | e6788f03393b60cce81c6e78a74cf8e6b84bbcd59ae83397a7c60ad04bdac946 | rejected by neverallow |
+| Other 15, staged | 2268f9c9ef5caa3c93deb42233d1ace36ec6170abe4bf20e9fb307fb0bdfbcaf | 4652e7b47eb178261a969c743085921b48d40cf006b876376a80f95704d062f4 |
+| Other 15, live | 2268f9c9ef5caa3c93deb42233d1ace36ec6170abe4bf20e9fb307fb0bdfbcaf | 2bcf3405fecf971bfb64bd59da8b03e18f4e27c93ed5b4a3de875eb0ddfd5189 |
+
+Separate strict staged links passed for the corrected IFAA and ZTE
+subsystem projections. Source candidates for two narrowly scoped
+non-display domains (zte_qrtrlookup and zsubdiagcallback) are in
+policy-candidates/, with exact donor executable-label fragments. Both TE
+statement sets match the projections in both profiles, and both label
+selectors match the donor exactly. These files are not in the active
+device sepolicy directory; native Android source compilation and a renewed
+receipt must precede any installation. No new running policy was granted.
+
+The additional SELinux context inventory identifies 91 donor file
+selectors (88 absent exact selectors, 3 conflicts), 46 property selectors,
+8 service selectors, 3 hwservice selectors and 51 genfs selectors without
+exact native matches. The three file selector conflicts are IFAA's
+existing fingerprint executable label and two NFC device nodes. Do not
+blindly replace any of them. The genfs audit includes touchscreen AOD
+nodes and must not be used to alter V5 or current input/power behavior.
+Exact-selector inventory is not proof of regex/prefix disjointness or
+runtime access. The remaining resource labels, native source compilation,
+acoustic incompatibility and final mounted-image checks are still gates.
+Use --profile and --group to limit diagnostic strict tests without
+skipping the baseline. The full vendorimage build guard remains unchanged.

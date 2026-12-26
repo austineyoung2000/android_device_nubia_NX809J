@@ -36,6 +36,14 @@ class ProjectionTests(unittest.TestCase):
         self.assertIn('(typeattributeset nx809j_projection_sysfs_202504 (sysfs sysfs_block))',c)
         self.assertIn('(allow demo nx809j_projection_sysfs_202504',c)
         self.assertIn('sysfs_202504',i['mapping_changes'])
+    def test_translation_preserves_historical_set(self):
+        c,_=probe.project(self.stock,self.source,{'sysfs_202504':['(sysfs sysfs_block)']},{'sysfs_202604':['(sysfs)']},['example'])
+        out=probe.te_statements(c)
+        self.assertIn('attribute nx809j_stock_health_sysfs;',out)
+        self.assertIn('typeattribute sysfs nx809j_stock_health_sysfs;',out)
+        self.assertIn('typeattribute sysfs_block nx809j_stock_health_sysfs;',out)
+        self.assertIn('allow demo nx809j_stock_health_sysfs:file { read };',out)
+        self.assertIn('neverallow { domain -demo } demo_service:service_manager { add };',out)
     def test_unavailable_mapping_stops(self):
         with self.assertRaises(ValueError):
             probe.project(self.stock,self.source,{'sysfs_202504':['(sysfs missing)']},{'sysfs_202604':['(sysfs)']},['example'])

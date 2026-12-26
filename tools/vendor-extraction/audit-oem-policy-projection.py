@@ -145,13 +145,13 @@ def te_statements(cil):
     """Translate only the known, strict-tested OEM subset to equivalent TE."""
     out, pred = set(), {}
     def unv(x):
-        return re.sub(r'_202604\b','',x)
+        return re.sub(r'_202604\b','',x).replace('nx809j_projection_sysfs_202504','nx809j_stock_health_sysfs')
     for l in cil.splitlines():
         if (m:=re.fullmatch(r'\(type (\w+)\)',l)):
             out.add('type '+m[1]+';')
         elif (m:=re.fullmatch(r'\(typeattribute (\w+)\)',l)):
-            if not m[1].startswith('nx809j_projection_'):
-                out.add('attribute '+m[1]+';')
+            if not m[1].startswith('nx809j_projection_base_typeattr_'):
+                out.add('attribute '+unv(m[1])+';')
         elif (m:=re.fullmatch(r'\(typeattributeset (\w+) \(and \(domain\) \(not \(([^()]+)\)\)\)\)',l)):
             pred[m[1]]='{ domain '+' '.join('-'+unv(x) for x in m[2].split())+' }'
         elif (m:=re.fullmatch(r'\(typeattributeset (\w+) \(([^()]+)\)\)',l)):
@@ -199,14 +199,15 @@ def audit(root, secilc, device_policy=None):
         print('Strict baseline: '+n,flush=True)
         report['baseline'][n]=strict_link(secilc,files,root/(n+'.policy'))
         report['baseline'][n]['inputs']={str(f.relative_to(root)):sha(f) for f in files}
-    for names in [*((g,) for g in GROUPS), ('bluetooth-intermediate','nook-modem'), tuple(GROUPS)]:
+    for names in [*((g,) for g in GROUPS), ('bluetooth-intermediate','nook-modem'), ('ldd','battery-record'), tuple(GROUPS)]:
         name='+'.join(names)
         print('Strict diagnostic projection: '+name,flush=True)
         try:
             cil,info=project(stock_lines,source_lines,old_map,new_map,names)
-            if device_policy is not None and len(names)==1 and name in ('bluetooth-intermediate','nook-modem'):
-                source_name={'bluetooth-intermediate':'btaudio_intermediate.te','nook-modem':'nook_modem.te'}[name]
-                report['source_statement_parity'][name]=verify_te(device_policy/source_name,cil)
+            source_names={'bluetooth-intermediate':'btaudio_intermediate.te','nook-modem':'nook_modem.te',
+                          'ldd+battery-record':'battery_record.te'}
+            if device_policy is not None and name in source_names:
+                report['source_statement_parity'][name]=verify_te(device_policy/source_names[name],cil)
             path=root/(name+'.cil');path.write_text(cil)
             info['strict']=strict_link(secilc,[*actual,path],root/(name+'.policy'))
             lines=cil.splitlines()
@@ -221,7 +222,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--bundle',type=Path,required=True)
     p.add_argument('--secilc',type=Path,required=True)
-    p.add_argument('--device-policy',type=Path,help='Check exact TE statement parity of the two already strict-tested groups')
+    p.add_argument('--device-policy',type=Path,help='Check exact TE statement parity of the already strict-tested groups')
     a=p.parse_args()
     with tempfile.TemporaryDirectory(prefix='nx809j-oem-policy-') as tmp:
         root=Path(tmp)

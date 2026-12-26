@@ -30,8 +30,8 @@
 # ZTE-specific vendor binaries
 /(vendor|system/vendor)/bin/hw/vendor\.zte\.fingerprint\.ifaaaidl-service   u:object_r:hal_fingerprint_default_exec:s0
 /(vendor|system/vendor)/bin/hw/vendor\.zte\.fingerprint\.ztecmdaidl-service u:object_r:hal_fingerprint_default_exec:s0
-/(vendor|system/vendor)/bin/hw/vendor\.zte\.ldd\.cmd-service               u:object_r:hal_light_default_exec:s0
-/(vendor|system/vendor)/bin/battery_record_daemon                          u:object_r:vendor_battery_record_exec:s0
+/(vendor|system/vendor)/bin/hw/vendor\.zte\.ldd\.cmd-service               u:object_r:hal_ldd_cmd_default_exec:s0
+/(vendor|system/vendor)/bin/battery_record_daemon                          u:object_r:battery_record_daemon_exec:s0
 /(vendor|system/vendor)/bin/vendordiag                                     u:object_r:vendordiag_exec:s0
 
 # Logdump partition
@@ -50,3 +50,20 @@
 /(vendor|system/vendor)/bin/hw/vendor\.btaudio_intermediate\.btaudiointeraidl-service u:object_r:btaudio_intermediate_default_exec:s0
 /(vendor|system/vendor)/bin/NookModemDaemon u:object_r:nook_modem_daemon_exec:s0
 /(vendor|system/vendor)/bin/init\.NookModemDaemon\.sh u:object_r:init_nook_modem_daemon_exec:s0
+
+# Stock 11.5.6 labels for restored secure-element and battery/LDD services.
+# Scope OEM block labels to the observed NX809J UFS controller only.
+# Exclude the stock pmlog exception from this new label pending separate validation.
+/(vendor|system/vendor)/bin/hw/android\.hardware\.secure_element-service-aidl u:object_r:hal_secure_element_default_exec:s0
+/data/vendor/charger(/.*)?                       u:object_r:vendor_charger_data_file:s0
+/sys/module/zte_misc(/.*)? u:object_r:sysfs_healthd:s0
+/sys/class/qcom-battery(/(?!oem_battery_type$).*)?   u:object_r:sysfs_healthd:s0
+/sys/module/zte_misc_dlkm(/.*)? u:object_r:sysfs_healthd:s0
+/mnt/vendor/persist/zstats(/.*)?            u:object_r:battery_record_data_file:s0
+/dev/block/platform/soc/1d84000\.ufshc/by-name/dip          u:object_r:oem_blk_device:s0
+/dev/block/platform/soc/1d84000\.ufshc/by-name/sec            u:object_r:oem_blk_device:s0
+/dev/block/platform/soc/1d84000\.ufshc/by-name/logfs                 u:object_r:oem_blk_device:s0
+/dev/block/platform/soc/1d84000\.ufshc/by-name/ztecfg       u:object_r:oem_blk_device:s0
+/dev/block/platform/soc/1d84000\.ufshc/by-name/secdata        u:object_r:oem_blk_device:s0
+/dev/block/platform/soc/1d84000\.ufshc/by-name/cryptkey       u:object_r:oem_blk_device:s0
+/dev/block/platform/soc/1d84000\.ufshc/by-name/xbl_sc_logs           u:object_r:oem_blk_device:s0

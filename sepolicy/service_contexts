@@ -3,3 +3,4 @@ vendor.btaudio_intermediate.btaudiointeraidl.IVendorBtAudioInter/default u:objec
 vendor.zte.nook.modem.IModem/default u:object_r:hal_nook_modem_service:s0
 vendor.zte.nook.modem.IModem/instance0 u:object_r:hal_nook_modem_service:s0
 vendor.zte.nook.modem.IModem/instance1 u:object_r:hal_nook_modem_service:s0
+vendor.zte.ldd.cmd.IZteLddCmd/default u:object_r:hal_ldd_cmd_service:s0

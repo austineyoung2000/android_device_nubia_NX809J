@@ -7,6 +7,7 @@ import stat
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location(
     "bridge", Path(__file__).with_name("reconcile-boot-contract.py"))
@@ -20,6 +21,26 @@ class BridgeTests(unittest.TestCase):
              "xattrs": (("security.selinux", bridge.STOCK_LABEL.hex()),)}
         b = dict(a, sha256="b")
         return a, b
+
+    def test_avb_partition_alias(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stock = Path(tmp) / "vendor_a.img"
+            stock.write_bytes(b"test stock")
+            seen = []
+            def verify(*args):
+                alias = args[-1]
+                self.assertEqual(args[1:3], ("verify_image", "--image"))
+                self.assertEqual(alias.name, "vendor.img")
+                self.assertTrue(alias.is_symlink())
+                self.assertEqual(alias.resolve(), stock.resolve())
+                self.assertEqual(alias.read_bytes(), b"test stock")
+                seen.append(alias)
+            with patch.object(bridge.v5, "run", side_effect=verify):
+                bridge.verify_stock_avb(stock, Path("/fake/avbtool"))
+            self.assertEqual(len(seen), 1)
+            self.assertFalse(seen[0].parent.exists())
+            self.assertEqual(stock.read_bytes(), b"test stock")
+            self.assertFalse((stock.parent / "vendor.img").exists())
 
     def test_scope(self):
         a, b = self.records()
@@ -55,3 +76,4 @@ class BridgeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

@@ -109,6 +109,16 @@ def pinned_bytes(rel, candidate_root, v5_root, archive):
     raise ValueError("No exact phone-tested V5 reference for " + rel)
 
 
+def verify_stock_avb(stock, avbtool):
+    """AVB hashtree descriptors resolve partition names relative to the image."""
+    # The audited donor is vendor_a.img, while the descriptor names vendor.
+    # A private read-only input alias avoids a second copy or a rename.
+    with tempfile.TemporaryDirectory(prefix="nx809j-avb-alias-", dir="/var/tmp") as tmp:
+        alias = Path(tmp) / "vendor.img"
+        alias.symlink_to(stock.resolve(strict=True))
+        v5.run(avbtool, "verify_image", "--image", alias)
+
+
 def build(args):
     v5.check(os.geteuid() == 0 and int(os.environ.get("SUDO_UID", "0")) > 0,
              "Run via sudo from the normal build account")
@@ -132,7 +142,7 @@ def build(args):
     v5.check(1 <= args.max_replay <= 12, "Max replay must be 1-12")
     limit = None if args.all_eligible else args.max_replay
     archive = v5.input_archive(args.archive) if args.archive else {}
-    v5.run(tools/"avbtool", "verify_image", "--image", stock)
+    verify_stock_avb(stock, tools/"avbtool")
     v5.run(tools/"fsck.erofs", source)
     work = Path(tempfile.mkdtemp(prefix="nx809j-boot-contract-", dir="/var/tmp"))
     published = []

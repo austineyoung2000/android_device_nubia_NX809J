@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Host-only checks for the NX809J boot-contract corrections."""
 import hashlib
+import configparser
 from pathlib import Path
 import stat
 import tempfile
@@ -117,6 +118,61 @@ class ContractTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"digest differs"):
                     policy.service_receipt(stock)
 
+    def test_direct_hal_manifests_only(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            stock, stage = root/"stock", root/"stage"
+            stage.mkdir()
+            for name in ("NX809J-vendor.mk", "Android.bp"):
+                (stage/name).touch()
+            direct = set()
+            for rel, (_, hal, instance, version, binary, rc) in policy.DIRECT_HAL.items():
+                for path, data in (
+                    (rel, ('<manifest type="device"><hal format="aidl"><name>'+hal+
+                           '</name><version>'+version+'</version><fqname>'+instance+
+                           '</fqname></hal></manifest>').encode()),
+                    (binary, self.qspa_lib),
+                    (rc, ("service demo /vendor/"+binary+"\n").encode()),
+                ):
+                    dest = stock/path
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(data)
+                direct.update(("vendor/"+binary, "vendor/"+rc))
+            receipt = policy.direct_hal_receipt(stock)
+            with self.assertRaisesRegex(ValueError, "direct-copy owner"):
+                policy.generate_direct_hal(stage, stock, receipt, set())
+            policy.generate_direct_hal(stage, stock, receipt, direct)
+            bp = (stage/"Android.bp").read_text()
+            mk = (stage/"NX809J-vendor.mk").read_text()
+            self.assertEqual(bp.count("vintf_fragment"), 2)
+            self.assertNotIn("PRODUCT_COPY_FILES", mk)
+            for rel, item in policy.DIRECT_HAL.items():
+                self.assertEqual(policy.sha(stage/"stock-runtime"/rel),receipt[rel])
+                self.assertIn(item[0],mk)
+                self.assertFalse((stage/"stock-runtime"/item[-2]).exists())
+            with self.assertRaisesRegex(ValueError, "Duplicate"):
+                policy.generate_direct_hal(stage, stock, receipt, direct)
+            (stock/next(iter(policy.DIRECT_HAL))).write_text('<manifest/>')
+            with self.assertRaisesRegex(ValueError, "Unexpected donor VINTF"):
+                policy.direct_hal_receipt(stock)
+
+    def test_owner_config_matches_audited_ids(self):
+        cfg = configparser.ConfigParser()
+        cfg.read(Path(__file__).resolve().parents[2]/"config.fs")
+        ids = {1000:"AID_SYSTEM",1001:"AID_RADIO"}
+        metadata = {}
+        for rel, uid in policy.STOCK_OWNER.items():
+            section = cfg["vendor/"+rel]
+            self.assertEqual(section["mode"], "0755")
+            self.assertEqual(section["user"], ids[uid])
+            self.assertEqual(section["group"], ids[uid])
+            self.assertEqual(section["caps"], "0")
+            metadata[rel] = {"type":stat.S_IFREG,"mode":0o755,"uid":uid,"gid":uid}
+        policy.verify_stock_owners(metadata)
+        metadata["bin/cnd"]["xattrs"] = [("security.capability","01")]
+        with self.assertRaisesRegex(ValueError, "metadata requires review"):
+            policy.verify_stock_owners(metadata)
+
     def test_mounts_policy_metadata_and_v5(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -124,6 +180,8 @@ class ContractTests(unittest.TestCase):
             inventory = {name: {"type": stat.S_IFDIR} for name in policy.MOUNT_DIRS}
             for name in policy.QSPA + (policy.CONFIG,) + policy.VERSIONS:
                 inventory[name] = {"type": stat.S_IFREG, "sha256": policy.sha(root/name)}
+            for rel, uid in policy.STOCK_OWNER.items():
+                inventory[rel] = {"type": stat.S_IFREG, "uid": uid, "gid": uid, "mode": 0o755}
             pins = {"lib64/libsdmcore.so": "pinned"}
             inventory.update({name: {"sha256": digest} for name, digest in pins.items()})
             self.assertEqual(policy.stock_contract(root, inventory)[policy.CONFIG], policy.sha(root/policy.CONFIG))

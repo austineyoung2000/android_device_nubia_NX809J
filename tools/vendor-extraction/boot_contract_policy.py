@@ -46,6 +46,22 @@ SERVICE_ELF_SHA = {
 CLEARKEY_MANIFEST = "etc/vintf/manifest/android.hardware.drm-service.clearkey.xml"
 CLEARKEY_MODULE = "nx809j_stock_clearkey_vintf"
 SERVICE_FILES = tuple(SERVICE_ELF_SHA) + tuple(x[1] for x in SERVICE_GROUPS.values()) + (CLEARKEY_MANIFEST,)
+# These two services are already explicitly copied by device.mk. Only their
+# missing stock declarations need a new native fragment install owner.
+DIRECT_HAL = {
+    "etc/vintf/manifest/boot-service.qti.xml": (
+        "nx809j_stock_boot_control_vintf", "android.hardware.boot",
+        "IBootControl/default", "1", "bin/hw/android.hardware.boot-service.qti",
+        "etc/init/android.hardware.boot-service.qti.rc"),
+    "etc/vintf/manifest/android.hardware.thermal-service.qti.xml": (
+        "nx809j_stock_thermal_vintf", "android.hardware.thermal",
+        "IThermal/default", "3", "bin/hw/android.hardware.thermal-service.qti",
+        "etc/init/android.hardware.thermal-service.qti.rc"),
+}
+# Stock filesystem ownership observed in the mounted 11.5.6 donor.
+STOCK_OWNER = {"bin/cnd": 1000, "bin/ims_rtp_daemon": 1001,
+               "bin/imsdaemon": 1001, "bin/pd-mapper": 1000,
+               "bin/pm-service": 1000}
 CONFIG = "etc/qspa_application_packages.xml"
 VERSIONS = ("etc/selinux/plat_sepolicy_vers.txt", "etc/selinux/genfs_labels_version.txt")
 MODULE = "nx809j_stock_qspa_vintf"
@@ -169,6 +185,65 @@ def generate_services(stage, stock, receipt):
                 '    src: "stock-runtime/' + CLEARKEY_MANIFEST + '",\n    vendor: true,\n}\n')
 
 
+def direct_hal_receipt(stock):
+    receipt = {}
+    for rel, (_, hal_name, instance, version, binary, rc) in DIRECT_HAL.items():
+        p = regular(stock, rel)
+        root = ET.parse(p).getroot()
+        hals = root.findall("hal")
+        require(root.tag == "manifest" and root.get("type") == "device" and
+                len(hals) == 1, "Unexpected donor VINTF fragment: " + rel)
+        hal = hals[0]
+        require(hal.get("format") == "aidl" and hal.findtext("name") == hal_name and
+                (hal.findtext("version") or "1") == version and
+                [x.text for x in hal.findall("fqname")] == [instance] and
+                not hal.findall("interface"), "Unexpected donor HAL signature: " + rel)
+        exe = regular(stock, binary)
+        with exe.open("rb") as f:
+            header = f.read(20)
+        require(header[:6] == b"\x7fELF\x02\x01" and header[18:20] == b"\xb7\x00",
+                "Unexpected donor executable: " + binary)
+        init = regular(stock, rc)
+        require(re.search(r"(?m)^service\s+\S+\s+/vendor/" + re.escape(binary) + r"(?:\s|$)",
+                          init.read_text()), "Unexpected donor service executable: " + rc)
+        receipt.update({name: sha(regular(stock, name)) for name in (rel, binary, rc)})
+    return receipt
+
+
+def generate_direct_hal(stage, stock, receipt, direct_paths):
+    require(direct_hal_receipt(stock) == receipt, "Donor direct HAL receipt mismatch")
+    mk, bp = stage / "NX809J-vendor.mk", stage / "Android.bp"
+    text = mk.read_text() + bp.read_text()
+    for rel, (module, _, _, _, binary, rc) in DIRECT_HAL.items():
+        require({"vendor/" + binary, "vendor/" + rc} <= direct_paths,
+                "Existing device direct-copy owner missing: " + rel)
+        require(rel not in text and module not in text,
+                "Duplicate fragment provider: " + rel)
+        dst = stage / "stock-runtime" / rel
+        require(not dst.exists() and not dst.is_symlink(), "Duplicate fragment path: " + rel)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(regular(stock, rel), dst)
+        with mk.open("a") as f:
+            f.write("\n# Existing direct-copy HAL, restore verified donor manifest only.\nPRODUCT_PACKAGES += " + module + "\n")
+        with bp.open("a") as f:
+            f.write('\nvintf_fragment {\n    name: "' + module + '",\n'
+                    '    src: "stock-runtime/' + rel + '",\n    vendor: true,\n}\n')
+
+
+def verify_graph(work, installs):
+    verify_generated(work)
+    spec = importlib.util.spec_from_file_location("owners", Path(__file__).with_name("audit-install-owners.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    owners = mod.install_recipes(installs)
+    for rel, (module, _, _, _, binary, rc) in DIRECT_HAL.items():
+        rules = owners.get(rel, [])
+        require(len(rules) == 1 and "/vendor/nubia/NX809J/" + module + "/" in rules[0]["rule"],
+                "Expected exactly one native VINTF owner: " + rel)
+        for path in (binary, rc):
+            require(not owners.get(path), "Direct stock copy overlaps Soong owner: " + path)
+
+
 def verify_generated(work):
     report = json.loads((work / "inventory.json").read_text())
     receipt = report.get("boot_contract_qspa")
@@ -184,10 +259,30 @@ def verify_generated(work):
         require(sha(regular(root / "stock-runtime", rel)) == digest, "Generated live service mismatch: " + rel)
 
 
+    direct = report.get("boot_contract_direct_hal")
+    require(direct == direct_hal_receipt(stock), "Fresh direct-HAL-aware extraction required")
+    for rel in DIRECT_HAL:
+        require(sha(regular(root / "stock-runtime", rel)) == direct[rel],
+                "Generated direct HAL manifest mismatch: " + rel)
+        for path in DIRECT_HAL[rel][-2:]:
+            require(sha(regular(root / "proprietary/vendor", path)) == direct[path],
+                    "Generated direct HAL provider mismatch: " + path)
+
+
+def verify_stock_owners(inventory):
+    for rel, uid in STOCK_OWNER.items():
+        info = inventory.get(rel, {})
+        require(info.get("type") == stat.S_IFREG and info.get("mode") == 0o755 and
+                info.get("uid") == uid and info.get("gid") == uid and
+                "security.capability" not in dict(info.get("xattrs", ())),
+                "Donor fs_config metadata requires review: " + rel)
+
+
 def stock_contract(root, inventory):
     for rel in MOUNT_DIRS:
         require(inventory.get(rel, {}).get("type") == stat.S_IFDIR,
                 "Missing real mount directory: " + rel)
+    verify_stock_owners(inventory)
     receipt = qspa_receipt(root)
     receipt[CONFIG] = sha(regular(root, CONFIG))
     for rel in VERSIONS:
@@ -202,7 +297,7 @@ def contract_differences(stock, candidate, pins):
     for rel in MOUNT_DIRS:
         if candidate.get(rel, {}).get("type") != stat.S_IFDIR:
             errors.append("missing mount directory: " + rel)
-    for rel in QSPA + SERVICE_FILES + (CONFIG,) + VERSIONS:
+    for rel in QSPA + SERVICE_FILES + tuple(DIRECT_HAL) + tuple(p for v in DIRECT_HAL.values() for p in v[-2:]) + (CONFIG,) + VERSIONS:
         if stock.get(rel, {}).get("sha256") != candidate.get(rel, {}).get("sha256"):
             errors.append("stock runtime/policy file differs: " + rel)
     for rel, expected in pins.items():
@@ -211,6 +306,8 @@ def contract_differences(stock, candidate, pins):
     for rel in sorted(stock.keys() & candidate.keys()):
         a, b = stock[rel], candidate[rel]
         fields = [key for key in ("type", "uid", "gid") if a.get(key) != b.get(key)]
+        if rel in STOCK_OWNER and a.get("mode") != b.get("mode"):
+            fields.append("mode")
         ax, bx = dict(a.get("xattrs", ())), dict(b.get("xattrs", ()))
         for key in ("security.selinux", "security.capability"):
             if ax.get(key) != bx.get(key):
@@ -251,11 +348,39 @@ def runtime_config_differences(a, b):
     return errors
 
 
-def audit(stock, candidate):
+def v5_helper():
     helper = Path(__file__).resolve().parents[2] / "patches/rr-sm8850-experimental/native-display-v5.py"
     spec = importlib.util.spec_from_file_location("v5", helper)
     v5 = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(v5)
+    return v5
+
+
+def metadata_preflight(stock):
+    v5 = v5_helper()
+    require(sha(stock) == v5.NEW_VENDOR["sha256"], "Stock input digest differs")
+    temp = Path(tempfile.mkdtemp(prefix="nx809j-metadata-", dir="/var/tmp"))
+    try:
+        with v5.mounted(stock, temp/"stock") as root:
+            # Only stat the five selected files; no extraction or image writes.
+            records = {}
+            for rel in STOCK_OWNER:
+                p = regular(root, rel)
+                st = p.lstat()
+                records[rel] = {"type": stat.S_IFMT(st.st_mode),
+                                "mode": stat.S_IMODE(st.st_mode), "uid": st.st_uid,
+                                "gid": st.st_gid, "xattrs": v5.attributes(p)}
+            verify_stock_owners(records)
+            print("Verified donor owner/mode and absence of file capability xattrs for five files.")
+    finally:
+        if not os.path.ismount(temp/"stock"):
+            shutil.rmtree(temp)
+        else:
+            print("Mount remains active: " + str(temp), file=sys.stderr)
+
+
+def audit(stock, candidate):
+    v5 = v5_helper()
     require(sha(stock) == v5.NEW_VENDOR["sha256"], "Stock input digest differs")
     temp = Path(tempfile.mkdtemp(prefix="nx809j-contract-", dir="/var/tmp"))
     try:
@@ -263,6 +388,7 @@ def audit(stock, candidate):
             before, after = v5.inventory(a), v5.inventory(b)
             stock_contract(a, before)
             service_receipt(a)
+            direct_hal_receipt(a)
             errors = contract_differences(before, after, v5.PINS)
             errors.extend(runtime_config_differences(a, b))
             result = {"status": "blocked" if errors else "static-contract-only-not-boot-verified",
@@ -286,6 +412,11 @@ def main():
     patch.add_argument("output", type=Path)
     verify = sub.add_parser("verify")
     verify.add_argument("work", type=Path)
+    graph = sub.add_parser("graph")
+    graph.add_argument("work", type=Path)
+    graph.add_argument("installs", type=Path)
+    meta = sub.add_parser("metadata-preflight")
+    meta.add_argument("stock", type=Path)
     check = sub.add_parser("audit")
     check.add_argument("stock", type=Path)
     check.add_argument("candidate", type=Path)
@@ -294,6 +425,10 @@ def main():
         a.output.write_text(patch_fsgen(a.source.read_text()))
     elif a.command == "verify":
         verify_generated(a.work)
+    elif a.command == "graph":
+        verify_graph(a.work, a.installs)
+    elif a.command == "metadata-preflight":
+        metadata_preflight(a.stock)
     else:
         return audit(a.stock, a.candidate)
     return 0

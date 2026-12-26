@@ -465,6 +465,8 @@ PY_BOARD
 
 # The image root, not PRODUCT_OUT staging, must own the firmware mount directories.
 python3 "$TOOLS_DIR/boot_contract_policy.py" verify "$WORK"
+# Check actual donor file mode/owner/capabilities before graph or image work.
+sudo python3 "$TOOLS_DIR/boot_contract_policy.py" metadata-preflight "$WORK/images/vendor.img"
 FSGEN="$SRC/build/soong/fsgen/filesystem_creator.go"
 FSGEN_PATCH=$(mktemp "$WORK/fsgen-nx809j-probe.XXXXXXXX")
 python3 "$TOOLS_DIR/boot_contract_policy.py" fsgen "$FSGEN" "$FSGEN_PATCH"
@@ -543,6 +545,7 @@ python3 "$3/audit-copy-owners.py" --work "$4" \
     --installs "$OUT_DIR/soong/installs-lineage_NX809J.mk" \
     --out "$4/copy-owner-preflight.json" --require-retained-providers
 python3 "$3/dependency_policy.py" graph "$4" "$OUT_DIR/soong/installs-lineage_NX809J.mk"
+python3 "$3/boot_contract_policy.py" graph "$4" "$OUT_DIR/soong/installs-lineage_NX809J.mk"
 if [[ "$2" == vendorimage ]]; then
     m "$2" flatc
 fi

@@ -71,3 +71,37 @@ value:2950
 
 [AID_VENDOR_UNSIGNEDHEXLPSERVICE]
 value:2951
+
+# Experimental extracted vendor: match the audited 11.5.6 file owners.
+# These are filesystem owners, not init service user/group overrides.
+# The mounted image audit requires the donor to have mode 0755 and no file
+# capability xattr for these five files.
+[vendor/bin/cnd]
+mode: 0755
+user: AID_SYSTEM
+group: AID_SYSTEM
+caps: 0
+
+[vendor/bin/ims_rtp_daemon]
+mode: 0755
+user: AID_RADIO
+group: AID_RADIO
+caps: 0
+
+[vendor/bin/imsdaemon]
+mode: 0755
+user: AID_RADIO
+group: AID_RADIO
+caps: 0
+
+[vendor/bin/pd-mapper]
+mode: 0755
+user: AID_SYSTEM
+group: AID_SYSTEM
+caps: 0
+
+[vendor/bin/pm-service]
+mode: 0755
+user: AID_SYSTEM
+group: AID_SYSTEM
+caps: 0

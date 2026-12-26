@@ -312,3 +312,36 @@ mount list. Do not claim all five mounted. SELinux 202504 plus correct labels
 and ownership remain required; this commit does not migrate compiled source
 policy or prove the new image boots. No normal build, production V5, Pixel,
 or kernel repo change.
+
+### Direct boot-control/thermal declaration and filesystem owner correction
+
+The live RR contract registers `IBootControl/default` and `IThermal/default`.
+The failed source image lacks both VINTF declarations, while this experimental
+device.mk already explicitly installs both donor executables and init RCs.
+Restore only the two original donor fragments as native `vintf_fragment`
+modules; do not duplicate the existing binary/RC copy rules. The extractor
+validates exact AIDL name/version/instance, donor ELF architecture, init
+executable, and direct-copy presence. The probe verifies one native fragment
+owner and rejects competing Soong binary/RC owners, and the final mounted
+audit checks the actual installed donor files. This is a source correction,
+not verified on a newly built image yet.
+
+The mounted dependency audit also identified five UID/GID mismatches: cnd,
+pd-mapper and pm-service are system:system, imsdaemon and ims_rtp_daemon are
+radio:radio on stock. The experimental device config.fs now declares those
+owners at mode 0755, without changing service identities. Before graph or
+image work the probe mounts the verified donor read-only and requires all
+five donor paths to match those owners/modes and have no file-capability
+xattr (otherwise stop). The final mounted audit still compares actual
+ownership and capabilities. SELinux labels and compiled policy are not
+altered by this correction.
+
+Collect remaining VINTF owner and policy evidence from existing local source
+and output artifacts with `bash tools/vendor-extraction/collect-owner-policy-evidence.sh
+/path/to/RR > ~/Downloads/NX809J-owner-policy-evidence.txt 2>&1`. No build,
+checkout change, or image writing occurs. The output records actual source
+matches, existing install graph, staged VINTF declarations, mapping/compiled
+policy inventory and Android init selection code. The failed probe remains
+unqualified for a new flash; the 202504/202604 policy discrepancy and other
+stock HAL declarations require further review. Do not change the V5 pins,
+Pixel device configs, or normal build branches.

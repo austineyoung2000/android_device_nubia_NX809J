@@ -1,0 +1,11 @@
+# NX809J only, inactive exact executable labels; requires native policy verification.
+/vendor/bin/zte_ftm u:object_r:zte_ftm_exec:s0
+/vendor/bin/qrtr-lookup u:object_r:zte_qrtrlookup_exec:s0
+/vendor/bin/zte_diag_callback u:object_r:zsubdiagcallback_exec:s0
+/vendor/bin/zte_diag_rf_selftest_callback u:object_r:zte_rf_diag_exec:s0
+/vendor/bin/init\.ssdaemon_vendor\.sh u:object_r:init-ssdaemon_vendor-sh_exec:s0
+/vendor/bin/variantid u:object_r:variantidBin_exec:s0
+/vendor/bin/apdpswitch u:object_r:vendorapdpswitch_exec:s0
+/vendor/bin/smartpa_cali u:object_r:smartpa_cali_exec:s0
+/vendor/bin/zte_ldd_test u:object_r:zte_ldd_test_exec:s0
+/vendor/bin/ssdaemon_vendor u:object_r:ssdaemon_vendor_exec:s0

@@ -488,3 +488,11 @@ runtime access. The remaining resource labels, native source compilation,
 acoustic incompatibility and final mounted-image checks are still gates.
 Use --profile and --group to limit diagnostic strict tests without
 skipping the baseline. The full vendorimage build guard remains unchanged.
+
+### Source-policy and context integration review
+
+See [SOURCE-INTEGRATION.md](policy-candidates/SOURCE-INTEGRATION.md) for
+reconstructed host source-compiler results, ten exact executable label
+candidates, and acoustic-service evidence. The new `.review` files are
+inactive, not a replacement for a native Android policy-only build. The
+existing audited policy receipt and vendorimage guard remain unchanged.

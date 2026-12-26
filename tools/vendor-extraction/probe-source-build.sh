@@ -473,7 +473,8 @@ done < <(python3 "$TOOLS_DIR/source-vintf-owners.py" packages)
 
 # The image root, not PRODUCT_OUT staging, must own the firmware mount directories.
 python3 "$TOOLS_DIR/boot_contract_policy.py" verify "$WORK"
-# Check actual donor file mode/owner/capabilities before graph or image work.
+# Check the selected device config as well as the actual donor metadata before work.
+python3 "$TOOLS_DIR/boot_contract_policy.py" owner-config "$SRC/device/nubia/NX809J/config.fs"
 sudo env PYTHONDONTWRITEBYTECODE=1 python3 "$TOOLS_DIR/boot_contract_policy.py" metadata-preflight "$WORK/images/vendor.img"
 FSGEN="$SRC/build/soong/fsgen/filesystem_creator.go"
 FSGEN_PATCH=$(mktemp "$WORK/fsgen-nx809j-probe.XXXXXXXX")

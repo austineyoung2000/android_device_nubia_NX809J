@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """NX809J-only experimental vendor filesystem contract, fail closed."""
 import argparse
+import configparser
+import struct
 import hashlib
 import importlib.util
 import json
@@ -62,6 +64,38 @@ DIRECT_HAL = {
 STOCK_OWNER = {"bin/cnd": 1000, "bin/ims_rtp_daemon": 1001,
                "bin/imsdaemon": 1001, "bin/pd-mapper": 1000,
                "bin/pm-service": 1000}
+# Raw kernel xattrs from the pinned mounted donor; revision 2, effective
+# bit set, exact permitted masks and zero inheritable masks.
+STOCK_CAPS = {
+    "bin/cnd": "0100000200140000000000001000000000000000",
+    "bin/imsdaemon": "0100000200040000000000001800000000000000",
+    "bin/ims_rtp_daemon": "0100000200040000000000000000000000000000",
+    "bin/pd-mapper": "0100000200040000000000000000000000000000",
+    "bin/pm-service": "0100000200040000000000000000000000000000",
+}
+CAP_BITS = {"NET_BIND_SERVICE": 10, "NET_ADMIN": 12, "WAKE_ALARM": 35, "BLOCK_SUSPEND": 36}
+
+
+def expected_cap_xattr(names):
+    names = names.split()
+    require(len(names) == len(set(names)) and set(names) <= CAP_BITS.keys(),
+            "Unreviewed or duplicate capability in config.fs")
+    mask = sum(1 << CAP_BITS[name] for name in names)
+    return struct.pack("<5I", 0x02000001, mask & 0xffffffff, 0, mask >> 32, 0).hex()
+
+
+def verify_owner_config(path):
+    cfg = configparser.ConfigParser()
+    require(bool(cfg.read(path)), "Missing config.fs: " + str(path))
+    ids = {1000: "AID_SYSTEM", 1001: "AID_RADIO"}
+    for rel, uid in STOCK_OWNER.items():
+        section = cfg["vendor/" + rel]
+        require(section["mode"] == "0755" and section["user"] == ids[uid] and
+                section["group"] == ids[uid] and
+                expected_cap_xattr(section["caps"]) == STOCK_CAPS[rel],
+                "config.fs differs from audited donor metadata: " + rel)
+
+
 CONFIG = "etc/qspa_application_packages.xml"
 VERSIONS = ("etc/selinux/plat_sepolicy_vers.txt", "etc/selinux/genfs_labels_version.txt")
 MODULE = "nx809j_stock_qspa_vintf"
@@ -274,7 +308,7 @@ def verify_stock_owners(inventory):
         info = inventory.get(rel, {})
         require(info.get("type") == stat.S_IFREG and info.get("mode") == 0o755 and
                 info.get("uid") == uid and info.get("gid") == uid and
-                "security.capability" not in dict(info.get("xattrs", ())),
+                dict(info.get("xattrs", ())).get("security.capability") == STOCK_CAPS[rel],
                 "Donor fs_config metadata requires review: " + rel + ": " + repr(info))
 
 
@@ -294,6 +328,9 @@ def stock_contract(root, inventory):
 def contract_differences(stock, candidate, pins):
     """Review common filesystem metadata, missing contract nodes and V5 hashes."""
     errors = []
+    for rel in STOCK_OWNER:
+        if rel not in candidate:
+            errors.append("missing audited daemon: " + rel)
     for rel in MOUNT_DIRS:
         if candidate.get(rel, {}).get("type") != stat.S_IFDIR:
             errors.append("missing mount directory: " + rel)
@@ -372,7 +409,7 @@ def metadata_preflight(stock):
                                 "gid": st.st_gid, "xattrs": v5.attributes(p)}
             print(json.dumps(records, indent=2, sort_keys=True), flush=True)
             verify_stock_owners(records)
-            print("Verified donor owner/mode and absence of file capability xattrs for five files.")
+            print("Verified donor owner/mode and exact file capability xattrs for five files.")
     finally:
         if not os.path.ismount(temp/"stock"):
             shutil.rmtree(temp)
@@ -423,6 +460,8 @@ def main():
     graph = sub.add_parser("graph")
     graph.add_argument("work", type=Path)
     graph.add_argument("installs", type=Path)
+    config = sub.add_parser("owner-config")
+    config.add_argument("path", type=Path)
     meta = sub.add_parser("metadata-preflight")
     meta.add_argument("stock", type=Path)
     check = sub.add_parser("audit")
@@ -435,6 +474,8 @@ def main():
         verify_generated(a.work)
     elif a.command == "graph":
         verify_graph(a.work, a.installs)
+    elif a.command == "owner-config":
+        verify_owner_config(a.path)
     elif a.command == "metadata-preflight":
         metadata_preflight(a.stock)
     else:

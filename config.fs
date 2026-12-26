@@ -74,34 +74,34 @@ value:2951
 
 # Experimental extracted vendor: match the audited 11.5.6 file owners.
 # These are filesystem owners, not init service user/group overrides.
-# The mounted image audit requires the donor to have mode 0755 and no file
-# capability xattr for these five files.
+# Exact stock VFS_CAP_REVISION_2 permitted/effective masks, audited from
+# the pinned mounted 11.5.6 image. No additional capabilities.
 [vendor/bin/cnd]
 mode: 0755
 user: AID_SYSTEM
 group: AID_SYSTEM
-caps: 0
+caps: NET_BIND_SERVICE NET_ADMIN BLOCK_SUSPEND
 
 [vendor/bin/ims_rtp_daemon]
 mode: 0755
 user: AID_RADIO
 group: AID_RADIO
-caps: 0
+caps: NET_BIND_SERVICE
 
 [vendor/bin/imsdaemon]
 mode: 0755
 user: AID_RADIO
 group: AID_RADIO
-caps: 0
+caps: NET_BIND_SERVICE WAKE_ALARM BLOCK_SUSPEND
 
 [vendor/bin/pd-mapper]
 mode: 0755
 user: AID_SYSTEM
 group: AID_SYSTEM
-caps: 0
+caps: NET_BIND_SERVICE
 
 [vendor/bin/pm-service]
 mode: 0755
 user: AID_SYSTEM
 group: AID_SYSTEM
-caps: 0
+caps: NET_BIND_SERVICE

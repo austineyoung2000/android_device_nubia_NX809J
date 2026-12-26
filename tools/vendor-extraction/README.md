@@ -372,3 +372,28 @@ with stock-derived CIL bytes. Do not infer the mounted policy contract
 from the mutable staging directory or edit its version text. The mounted
 donor and candidate must be compared in conjunction with the real platform
 and ODM policy inputs.
+
+### Audited file capability masks and offline policy linking
+
+The exact mounted donor report (stock SHA cfa2b38c... and previous source
+image SHA d8cc3066...) proves all five owner-corrected binaries have nonzero
+revision-2 effective/permitted file capabilities. cnd has NET_BIND_SERVICE,
+NET_ADMIN and BLOCK_SUSPEND; imsdaemon has NET_BIND_SERVICE, WAKE_ALARM and
+BLOCK_SUSPEND; ims_rtp_daemon, pd-mapper and pm-service have NET_BIND_SERVICE.
+The old image had none. Set exactly these capability names in device config.fs
+and require the resulting raw xattrs to match the pinned donor bytes; no
+extra capabilities, init identities, or SELinux allows are added. The probe
+now also requires the actual device config.fs to encode the correct mask
+before generating a graph. The earlier zero-mask draft is superseded.
+
+The staged platform has 202504 and 202604 compatibility mappings and genfs
+CIL inputs. New audit-policy-link.py runs the existing host secilc on the
+two mounted read-only images with the existing staged RR system, system_ext,
+product and ODM CIL (no ROM build). It reports the precompiled cache selection
+and platform ID matches, and both a strict compile and a diagnostic reproducing
+RR init's fallback arguments. RR init already passes -N in that runtime
+fallback; this test does not alter policy enforcement or build checks. A
+successful link is only a syntactic/policydb compatibility test, not proof
+of runtime permissions, actual on-device cache selection, or boot. Do not
+change the platform board API, manually rewrite version strings or ship a
+new image from this audit.

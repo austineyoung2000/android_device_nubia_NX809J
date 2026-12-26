@@ -166,10 +166,14 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(section["mode"], "0755")
             self.assertEqual(section["user"], ids[uid])
             self.assertEqual(section["group"], ids[uid])
-            self.assertEqual(section["caps"], "0")
-            metadata[rel] = {"type":stat.S_IFREG,"mode":0o755,"uid":uid,"gid":uid}
+            self.assertEqual(policy.expected_cap_xattr(section["caps"]), policy.STOCK_CAPS[rel])
+            metadata[rel] = {"type":stat.S_IFREG,"mode":0o755,"uid":uid,"gid":uid,"xattrs":[("security.capability",policy.STOCK_CAPS[rel])]}
+        policy.verify_owner_config(Path(__file__).resolve().parents[2]/"config.fs")
         policy.verify_stock_owners(metadata)
         metadata["bin/cnd"]["xattrs"] = [("security.capability","01")]
+        with self.assertRaisesRegex(ValueError, "metadata requires review"):
+            policy.verify_stock_owners(metadata)
+        metadata["bin/cnd"]["xattrs"] = []
         with self.assertRaisesRegex(ValueError, "metadata requires review"):
             policy.verify_stock_owners(metadata)
 
@@ -181,7 +185,7 @@ class ContractTests(unittest.TestCase):
             for name in policy.QSPA + (policy.CONFIG,) + policy.VERSIONS:
                 inventory[name] = {"type": stat.S_IFREG, "sha256": policy.sha(root/name)}
             for rel, uid in policy.STOCK_OWNER.items():
-                inventory[rel] = {"type": stat.S_IFREG, "uid": uid, "gid": uid, "mode": 0o755}
+                inventory[rel] = {"type": stat.S_IFREG, "uid": uid, "gid": uid, "mode": 0o755, "xattrs": [("security.capability", policy.STOCK_CAPS[rel])]}
             pins = {"lib64/libsdmcore.so": "pinned"}
             inventory.update({name: {"sha256": digest} for name, digest in pins.items()})
             self.assertEqual(policy.stock_contract(root, inventory)[policy.CONFIG], policy.sha(root/policy.CONFIG))

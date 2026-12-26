@@ -257,3 +257,27 @@ is only an ownership hint, including source directories, not proof of a
 compatible installed vendor variant. Review the resulting evidence before
 choosing or adding any providers. No Android build, image generation, signing,
 flashing, kernel change, or V5 source change is performed.
+
+### Dependency audit follow-up
+
+The completed read-only audit of the two pinned images examined 1,894 stock
+and 1,804 failed-candidate ELF objects plus 1,460 external stage objects.
+No missing stock-vendor provider or missing imported stock export was reported
+for existing candidate ELF consumers. This does not cover absent consumers,
+dlopen, external linker namespaces or runtime interfaces. The omitted stock
+QSPA service has a confirmed DT_NEEDED edge to
+`vendor.qti.hardware.qspa-V1-ndk.so`, which is also absent in the failed image.
+The existing NX809J-only QSPA extraction now retains this exact stock ELF,
+checks its audited SHA-256 and AArch64 shared-object header, includes it in the
+generation receipt and final filesystem gate, and checks for duplicate owners.
+Fresh receipt generation is required. No V5 source or pins are changed.
+
+The omitted secure-element service and IPA connection manager have additional
+donor dependency gaps (Thales secure-element library and netfilter/nfnetlink
+libraries respectively). Review actual runtime service usage and HAL ownership
+before adding those packages. Stock-only init/VINTF declarations are not
+automatically reinstated: avoid duplicate source HALs and unneeded OEM services.
+The other major confirmed differences remain firmware mount roots, policy
+version, 46 SELinux label differences and 5 ownership differences. These
+require coherent policy/metadata migration, not a permissive policy or copied
+labels with undefined types. The audit remains static, not proof of boot.

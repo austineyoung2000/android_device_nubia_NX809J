@@ -5,10 +5,17 @@ from pathlib import Path
 import stat
 import tempfile
 import unittest
+from unittest.mock import patch
 import boot_contract_policy as policy
 
 
 class ContractTests(unittest.TestCase):
+    def setUp(self):
+        self.qspa_lib = b"\x7fELF\x02\x01" + b"\0"*10 + b"\x03\x00\xb7\x00"
+        self.pinned = patch.object(policy, "QSPA_LIB_SHA", hashlib.sha256(self.qspa_lib).hexdigest())
+        self.pinned.start()
+        self.addCleanup(self.pinned.stop)
+
     def test_fsgen_only_nx809j_vendor(self):
         before = ("func partitionSpecificFsProps(ctx int) {\n" + policy.ANCHOR + "\n}\n")
         after = policy.patch_fsgen(before)
@@ -27,6 +34,7 @@ class ContractTests(unittest.TestCase):
             policy.QSPA[1]: b"service vendor.qspa-service /vendor/bin/vendor.qti.qspa-service\n",
             policy.QSPA[2]: b"on boot\n",
             policy.QSPA[3]: b'<manifest version="1.0" type="device"><hal><name>example</name></hal></manifest>',
+            policy.QSPA_LIB: self.qspa_lib,
             policy.CONFIG: b"<config/>",
             **{name: b"202504\n" for name in policy.VERSIONS},
         }
@@ -49,6 +57,7 @@ class ContractTests(unittest.TestCase):
             policy.generate_qspa(generated, stock, receipt)
             self.assertIn('vintf_fragment {', (generated/"Android.bp").read_text())
             self.assertIn("PRODUCT_PACKAGES += " + policy.MODULE, (generated/"NX809J-vendor.mk").read_text())
+            self.assertIn(":$(TARGET_COPY_OUT_VENDOR)/" + policy.QSPA_LIB, (generated/"NX809J-vendor.mk").read_text())
             for name in policy.QSPA:
                 self.assertEqual(policy.sha(generated/"stock-runtime"/name), receipt[name])
             with self.assertRaises(ValueError):
@@ -61,6 +70,18 @@ class ContractTests(unittest.TestCase):
             (stock/policy.QSPA[2]).symlink_to(stock/policy.QSPA[1])
             with self.assertRaises(ValueError):
                 policy.qspa_receipt(stock)
+
+    def test_qspa_dependency_pin(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self.stock_fixture(root)
+            self.assertIn(policy.QSPA_LIB, policy.qspa_receipt(root))
+            (root/policy.QSPA_LIB).write_bytes(self.qspa_lib+b"tamper")
+            with self.assertRaisesRegex(ValueError, "audited 11.5.6 stock hash"):
+                policy.qspa_receipt(root)
+            (root/policy.QSPA_LIB).unlink()
+            with self.assertRaises(ValueError):
+                policy.qspa_receipt(root)
 
     def test_mounts_policy_metadata_and_v5(self):
         with tempfile.TemporaryDirectory() as td:

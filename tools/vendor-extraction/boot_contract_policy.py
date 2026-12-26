@@ -14,8 +14,10 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 MOUNT_DIRS = ("firmware_mnt", "bt_firmware", "soccp_firmware", "dsp", "vm-system")
+QSPA_LIB = "lib64/vendor.qti.hardware.qspa-V1-ndk.so"
+QSPA_LIB_SHA = "a80a0e542534665eb9b754176d6268f812cd0eab4e93c01efbac68ec5f08d336"
 QSPA = ("bin/vendor.qti.qspa-service", "etc/init/vendor.qti.qspa-service.rc",
-        "etc/init/qspa_vendor.rc", "etc/vintf/manifest/vendor.qti.qspa-service.xml")
+        "etc/init/qspa_vendor.rc", "etc/vintf/manifest/vendor.qti.qspa-service.xml", QSPA_LIB)
 CONFIG = "etc/qspa_application_packages.xml"
 VERSIONS = ("etc/selinux/plat_sepolicy_vers.txt", "etc/selinux/genfs_labels_version.txt")
 MODULE = "nx809j_stock_qspa_vintf"
@@ -59,6 +61,12 @@ def qspa_receipt(stock):
     data = paths[QSPA[0]].read_bytes()
     require(data[:6] == b"\x7fELF\x02\x01" and data[18:20] == b"\xb7\x00",
             "QSPA service is not a little-endian AArch64 ELF")
+    library = paths[QSPA_LIB]
+    with library.open("rb") as f:
+        header = f.read(20)
+    require(header[:6] == b"\x7fELF\x02\x01" and header[16:20] == b"\x03\x00\xb7\x00",
+            "QSPA AIDL dependency is not a little-endian AArch64 shared object")
+    require(sha(library) == QSPA_LIB_SHA, "QSPA AIDL dependency differs from the audited 11.5.6 stock hash")
     require(re.search(r"(?m)^service\s+vendor\.qspa-service\s+/vendor/bin/vendor\.qti\.qspa-service(?:\s|$)",
                       paths[QSPA[1]].read_text()), "Unexpected QSPA service init declaration")
     manifest = ET.parse(paths[QSPA[3]]).getroot()
@@ -79,7 +87,7 @@ def generate_qspa(stage, stock, receipt):
         shutil.copyfile(regular(stock, rel), dst)
     with mk.open("a") as f:
         f.write("\n# Pinned NX809J stock QSPA runtime service and init files.\n")
-        for rel in QSPA[:3]:
+        for rel in (*QSPA[:3], QSPA_LIB):
             f.write("PRODUCT_COPY_FILES += vendor/nubia/NX809J/stock-runtime/" + rel
                     + ":$(TARGET_COPY_OUT_VENDOR)/" + rel + "\n")
         f.write("PRODUCT_PACKAGES += " + MODULE + "\n")

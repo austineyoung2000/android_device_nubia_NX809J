@@ -114,6 +114,74 @@ NATIVE_BINARY_SHA = "302fcb456da59cbea02bc7ed3416769be7199fd58a603abadaedc03e024
 NATIVE_EMPTY_CONTEXTS = {"etc/selinux/vendor_keystore2_key_contexts", "etc/selinux/vendor_tee_service_contexts"}
 NATIVE_POLICY_PATHS = {"etc/selinux/" + name for name in NATIVE_POLICY} | set(VERSIONS) | NATIVE_EMPTY_CONTEXTS
 
+# The 11.5.6 donor labels these exact files vendor_file. The validated A17
+# policy has specific executable domains or same-process HAL labels instead.
+# Retain their existing native labels, not a generic relabel or new allow rule.
+# No exception for any other path, uid/gid, file kind, mode, caps, or V5 hash.
+NATIVE_RETAINED_LABELS = {
+    "bin/StoreKeybox": "vendor_sectest_exec",
+    "bin/athdiag": "vendor_wcnss_service_exec",
+    "bin/hal_proxy_daemon": "vendor_wcnss_service_exec",
+    "bin/init.qti.kernel.debug.sh": "vendor_qti_init_shell_exec",
+    "bin/iwpriv": "vendor_wcnss_service_exec",
+    "bin/pktlogconf": "vendor_wcnss_service_exec",
+    "bin/qguard": "vendor_qguard_exec",
+    "bin/qmi-framework-tests/qmi_test_mt_client_init_instance": "vendor_qmi_test_service_exec",
+    "bin/qttestservice": "vendor_qttestservice_exec",
+    "bin/sigma_dut": "vendor_wcnss_service_exec",
+    **{f"lib64/{name}.so": "same_process_hal_file" for name in (
+        "libaidenoiser", "libaidenoiserv2", "libbitmlengine", "libbitmlenginev2",
+        "libdisplaydebug", "libjni_fdfeature", "libjni_imageutil",
+        "libmmcamera_mfnr", "libopencv", "libqfdservice",
+    )},
+}
+
+
+# The remaining donor executable labels need real OEM domains. Do not
+# spend a full vendorimage build on the known-incomplete native policy.
+# Keep the list explicit: no generic init domain or permissive fallback.
+PENDING_OEM_DOMAINS = {
+    "bin/apdpswitch": "vendorapdpswitch",
+    "bin/camerahalvs": "camerahalvs",
+    "bin/check_qc_keybox.sh": "check_qc_keybox",
+    "bin/hw/vendor.zte.acoustic-service": "vendor_acoustic_default",
+    "bin/hw/vendor.zte.fingerprint.ifaaaidl-service": "alipayServiced",
+    "bin/init.ssdaemon_vendor.sh": "init-ssdaemon_vendor-sh",
+    "bin/ltm": "ltm",
+    "bin/odm_tsc": "odm_tsc",
+    "bin/qrtr-lookup": "zte_qrtrlookup",
+    "bin/smartpa_cali": "smartpa_cali",
+    "bin/ssdaemon_vendor": "ssdaemon_vendor",
+    "bin/variantid": "variantidBin",
+    "bin/zte_diag_callback": "zsubdiagcallback",
+    "bin/zte_diag_rf_selftest_callback": "zte_rf_diag",
+    "bin/zte_ftm": "zte_ftm",
+    "bin/zte_ldd_test": "zte_ldd_test",
+}
+
+
+def missing_oem_transitions(cil):
+    lines = set(cil.splitlines())
+    return {path: domain for path, domain in PENDING_OEM_DOMAINS.items()
+            if f"(typetransition init_202604 {domain}_exec process {domain})" not in lines}
+
+
+def label_xattr_matches(value, type_name):
+    expected = f"u:object_r:{type_name}:s0".encode()
+    return value in {expected.hex(), (expected + b"\0").hex()}
+
+
+def retained_native_label_errors(stock, candidate):
+    errors = []
+    for rel, label in NATIVE_RETAINED_LABELS.items():
+        a, b = stock.get(rel, {}), candidate.get(rel, {})
+        if (a.get("type") != stat.S_IFREG or b.get("type") != stat.S_IFREG or
+                not label_xattr_matches(dict(a.get("xattrs", ())).get("security.selinux"), "vendor_file") or
+                not label_xattr_matches(dict(b.get("xattrs", ())).get("security.selinux"), label)):
+            errors.append("Reviewed native label contract differs: " + rel)
+    return errors
+
+
 
 def native_policy_digest(path):
     data = path.read_bytes()
@@ -391,7 +459,7 @@ def stock_contract(root, inventory):
 
 def contract_differences(stock, candidate, pins, native_verified=False):
     """Review common filesystem metadata, missing contract nodes and V5 hashes."""
-    errors = []
+    errors = retained_native_label_errors(stock, candidate) if native_verified else []
     for rel in STOCK_OWNER:
         if rel not in candidate:
             errors.append("missing audited daemon: " + rel)
@@ -407,11 +475,15 @@ def contract_differences(stock, candidate, pins, native_verified=False):
     for rel in sorted(stock.keys() & candidate.keys()):
         a, b = stock[rel], candidate[rel]
         fields = [key for key in ("type", "uid", "gid") if a.get(key) != b.get(key)]
-        if rel in STOCK_OWNER and a.get("mode") != b.get("mode"):
+        if (rel in STOCK_OWNER or (native_verified and rel in NATIVE_RETAINED_LABELS)) and a.get("mode") != b.get("mode"):
             fields.append("mode")
         ax, bx = dict(a.get("xattrs", ())), dict(b.get("xattrs", ()))
         for key in ("security.selinux", "security.capability"):
             if ax.get(key) != bx.get(key):
+                if (key == "security.selinux" and native_verified and rel in NATIVE_RETAINED_LABELS
+                        and label_xattr_matches(ax.get(key), "vendor_file")
+                        and label_xattr_matches(bx.get(key), NATIVE_RETAINED_LABELS[rel])):
+                    continue
                 fields.append(key)
         if fields:
             errors.append(rel + ": " + ", ".join(fields))
@@ -518,6 +590,7 @@ def audit(stock, candidate, platform=None, secilc=None):
             result = {"status": "blocked" if errors else "static-contract-only-not-boot-verified",
                       "candidate_sha256": sha(candidate), "errors": errors,
                       "native_policy_strict_link": native,
+                      "reviewed_native_labels": NATIVE_RETAINED_LABELS if native is not None else {},
                       "stock_paths_missing": sorted(before.keys()-after.keys()),
                       "candidate_only_paths": sorted(after.keys()-before.keys())}
             print(json.dumps(result, indent=2), flush=True)
@@ -548,6 +621,7 @@ def main():
     preflight.add_argument("vendor", type=Path)
     preflight.add_argument("platform", type=Path)
     preflight.add_argument("secilc", type=Path)
+    preflight.add_argument("--require-oem-transitions", action="store_true")
     check = sub.add_parser("audit")
     check.add_argument("stock", type=Path)
     check.add_argument("candidate", type=Path)
@@ -570,6 +644,10 @@ def main():
         with tempfile.TemporaryDirectory(prefix="nx809j-native-policy-") as temp:
             result = strict_native_link(a.vendor, a.platform, a.secilc, Path(temp)/"linked.policy")
             print(json.dumps(result, indent=2), flush=True)
+        pending = missing_oem_transitions(regular(a.vendor, "etc/selinux/vendor_sepolicy.cil").read_text())
+        print(json.dumps({"missing_oem_transitions": pending}, indent=2), flush=True)
+        if a.require_oem_transitions:
+            require(not pending, "Do not build vendorimage: OEM init transitions still require validated source policy")
         print("Native policy preflight passed; auxiliary contexts and image metadata still require review.")
     else:
         require(bool(a.platform_product) == bool(a.secilc),

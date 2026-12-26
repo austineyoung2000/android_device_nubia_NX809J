@@ -241,6 +241,35 @@ class ContractTests(unittest.TestCase):
         self.assertIn("stock policy file differs: etc/selinux/vendor_sepolicy.cil",
                       policy.contract_differences(donor, candidate, {}))
 
+    def test_retained_source_labels_only_after_native_verification(self):
+        rel = "lib64/libdisplaydebug.so"
+        def record(label, **extra):
+            return dict(type=stat.S_IFREG, mode=0o644, uid=0, gid=0,
+                        xattrs=[("security.selinux", (f"u:object_r:{label}:s0" + chr(0)).encode().hex())], **extra)
+        with patch.object(policy, "NATIVE_RETAINED_LABELS", {rel: "same_process_hal_file"}):
+            stock = {rel: record("vendor_file")}
+            candidate = {rel: record("same_process_hal_file")}
+            self.assertFalse(policy.retained_native_label_errors(stock, candidate))
+            self.assertNotIn(rel + ": security.selinux", policy.contract_differences(stock, candidate, {}, native_verified=True))
+            self.assertIn(rel + ": security.selinux", policy.contract_differences(stock, candidate, {}))
+            self.assertTrue(policy.retained_native_label_errors(stock, {}))
+            candidate[rel]["gid"] = 99
+            self.assertIn(rel + ": gid", policy.contract_differences(stock, candidate, {}, native_verified=True))
+            candidate[rel]["xattrs"].append(("security.capability", "01"))
+            self.assertIn(rel + ": gid, security.capability", policy.contract_differences(stock, candidate, {}, native_verified=True))
+            candidate[rel] = record("vendor_file")
+            self.assertTrue(policy.retained_native_label_errors(stock, candidate))
+            self.assertIn("V5 digest differs: " + rel, policy.contract_differences(stock, candidate, {rel: "expected"}, native_verified=True))
+
+    def test_pending_oem_transitions_cannot_be_satisfied_by_generic_label(self):
+        self.assertEqual(len(policy.PENDING_OEM_DOMAINS), 16)
+        self.assertEqual(len(policy.missing_oem_transitions("")), 16)
+        self.assertIn("bin/variantid", policy.missing_oem_transitions(
+            "(typetransition init_202604 vendor_file process variantidBin)"))
+        valid = "\n".join(f"(typetransition init_202604 {d}_exec process {d})"
+                           for d in policy.PENDING_OEM_DOMAINS.values())
+        self.assertFalse(policy.missing_oem_transitions(valid))
+
     def test_fstab_and_rpmb_effective_rules(self):
         with tempfile.TemporaryDirectory() as td:
             a, b = Path(td)/"a", Path(td)/"b"

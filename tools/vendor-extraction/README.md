@@ -404,3 +404,28 @@ new image from this audit.
 The isolated policy build at device commit `e42a195355301c3333d831aec6da80b33be7a5bd` passed Android's native neverallow checks, generated vendor CIL and four context files, and emitted an ODM precompiled policy. A separate strict link against the existing RR platform produced the identical binary SHA-256 `302fcb456da59cbea02bc7ed3416769be7199fd58a603abadaedc03e02445721`. The compiled CIL contains all five restored init transitions; the public versioned CIL differs from the prior source probe only in the compiler-generated path comment. This validates source compilation and policy linking, not boot.
 
 The probe now privately mounts that exact audited device sepolicy and config.fs, leaving the checkout untouched. Before vendorimage it compiles the native policy targets and checks all six validated generated files (ignoring full-line comments only), the 202604 policy/genfs versions, the previously empty key/TEE contexts, and the strict-link binary digest against the existing platform. Image audit repeats these checks against the mounted vendor. The legacy stock-only contract remains the default for direct audit calls without native inputs. All other metadata, unreviewed auxiliary policy files, runtime configs, service closure and V5 checks remain mandatory; no release or flash approval is implied. The remaining MAC permissions, seapp/vendor service-manager context differences and unmatched stock executable/library labels must still be reviewed; do not force stock 202504 policy into the 202604 source build or disable neverallows.
+
+### Remaining 36 donor file labels
+
+Twenty exact paths (ten camera/display-adjacent shared libraries and ten
+existing Qualcomm/vendor executables) have deliberately narrower native
+Android 17 labels than the stock generic vendor_file label. All twenty
+were checked against the actual compiled vendor_file_contexts using the
+libselinux lookup API and against the earlier mounted-image inventory.
+Allow only those exact stock/native label pairs, and only after the native
+policy receipt and strict link have passed. File ownership, permissions,
+capabilities, and V5 byte hashes remain independently mandatory. No new
+access rules are granted by this exception.
+
+The other sixteen executable labels refer to absent OEM init domains.
+audit-remaining-oem-policy.py projects their direct stock dependencies
+against the audited native CIL in both staged and live-platform profiles.
+The projection resolved all sixteen groups in both profiles (484 direct
+rule statements summed per profile); strict compilation of these proposed
+groups has not yet been performed. No projected permissions are installed.
+The vendorimage probe now stops before image compilation if any of these
+OEM init transitions is absent. The validated native-policy receipt must
+be refreshed after actual reviewed source-policy changes; do not bypass
+this guard or replace it with a permissive or generic domain. Auxiliary
+policy context differences and final image metadata also remain gates.
+This checkpoint is not a boot or AOD/fingerprint validation.

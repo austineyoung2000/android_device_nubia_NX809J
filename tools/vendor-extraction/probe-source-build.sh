@@ -592,7 +592,7 @@ if [[ "$2" == vendorimage ]]; then
     python3 "$3/boot_contract_policy.py" native-preflight \
         "$OUT_DIR/target/product/NX809J/vendor" \
         "$PWD/out/target/product/NX809J" \
-        "$PWD/out/nx809j-policy-only/host/linux-x86/bin/secilc"
+        "$PWD/out/nx809j-policy-only/host/linux-x86/bin/secilc" --require-oem-transitions
     m "$2" flatc
 fi
 ' _ "$src" "$target" "$tools_dir" "$work"

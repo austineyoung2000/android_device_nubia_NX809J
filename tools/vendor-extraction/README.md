@@ -147,3 +147,71 @@ and partition/signing review, then a separately approved physical boot test with
 the working build retained. A successful bridge only permits incremental expansion
 of replay and migration into source-generated rules; it does not establish full
 source-vendor compatibility.
+
+### Consolidated boot-contract correction (experimental only)
+
+The read-only follow-up confirmed all five firmware mount roots were missing in
+the failed final EROFS image, although the mount rules already existed. Create
+the real vendor filesystem directories through the isolated Soong fsgen overlay
+(`DeviceName() == "NX809J"`, vendor branch only), not by creating empty staging
+directories. Retain the four missing QSPA runtime files from the pinned donor:
+the service, its init RC, qspa_vendor.rc and its native VINTF fragment; retain
+the already verified QSPA packages configuration. New extraction receipts cover
+each file, reject symlinks and check the service/manifest. A fresh extraction
+is required once; previous receipts did not cover these paths. No binary is
+committed. The graph ownership audit still runs before image compilation.
+
+The failed source image used policy/genfs 202604 with a stock board API property
+of 202504. The RR platform derives its compile-time SELinux mapping from the
+release board API; a property override cannot make the policy compatible.
+Do not force the version files, disable SELinux, rewrite RPMB rules or alter
+the stock boot, ODM, firmware or V5 components. The source probe now mounts
+the actual image read-only and reports firmware/QSPA, stock policy, metadata
+(UID/GID, SELinux labels, capabilities), fstab/RPMB/secure-service init and the
+eight pinned V5 hashes. A source image with differences is blocked, not
+described as boot-ready. Even a clean static report needs actual cross-partition
+VINTF, signing and physical boot validation before release.
+
+For a single consolidated offline compatibility experiment, use the already
+audited stock and failed source vendor (same exact image digests as above).
+The bridge understands `--all-eligible`, which removes the 12-library count cap
+but NOT the scope, protected-library, stock-label, hardlink or ELF ABI gates.
+It retains all stock paths/labels/ownership/policy/firmware/QSPA and merges
+only screened source media libraries and the eight exact V5 files. It remounts
+and checks the resulting filesystem; no eligible libraries means no image.
+No repeated single-library rebuilds are required for this experiment. This
+is explicitly a stock-contract hybrid, NOT a finished independently generated
+vendor. VINTF/runtime/signing are not established by an ELF ABI comparison.
+
+From the RR root, **host-only tests** (no device or build):
+
+```bash
+python3 device/nubia/NX809J/tools/vendor-extraction/test-boot-contract-policy.py
+python3 device/nubia/NX809J/tools/vendor-extraction/test-reconcile-boot-contract.py
+bash -n device/nubia/NX809J/tools/vendor-extraction/probe-source-build.sh
+```
+
+Read-only mounts and local image generation require Linux and the existing
+audited inputs, not Termux. Run after the host toolchain is available, using
+new output filenames and preserving the original failed image. First add
+`--plan-only` and choose a separate report filename: this verifies the stock
+contract, exact V5 references and the entire eligible ABI cohort without copying
+the vendor tree or creating a new image. Review the small report before removing
+that option. The command below generates the candidate only after that review:
+
+```bash
+sudo python3 device/nubia/NX809J/tools/vendor-extraction/reconcile-boot-contract.py \
+  --stock "$HOME/nx809j-11.5.6-vendor-audit/images/vendor_a.img" \
+  --candidate "$PWD/out/nx809j-source-vendor-probe/target/product/NX809J/vendor.img" \
+  --bin "$PWD/out/host/linux-x86/bin" \
+  --all-eligible \
+  --output "$HOME/nx809j-vendor-boot-contract-candidate.img" \
+  --report "$HOME/nx809j-vendor-boot-contract-candidate.json"
+```
+
+If either V5 library in the failed source differs, supply the same verified V5
+archive using `--archive /path/to/native-display-v5-archive` or a read-only
+reference tree with `--v5-root /path/to/mounted/working/vendor`. If no exact
+V5 hash can be recovered, the tool refuses to produce an image. The output
+does not supersede the current V5 build or authorize a flash. The normal
+production vendor and Pixel repositories are not changed.

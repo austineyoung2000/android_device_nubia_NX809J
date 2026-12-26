@@ -18,6 +18,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import boot_contract_policy as boot_contract
 
 HELPER = Path(__file__).resolve().parents[2] / "patches/rr-sm8850-experimental/native-display-v5.py"
 SPEC = importlib.util.spec_from_file_location("native_display_v5", HELPER)
@@ -49,7 +50,7 @@ def abi(path, readelf, *, android=True):
     """Compare structural dynamic ABI, not implementation behavior."""
     result = subprocess.run([str(readelf), "-W", "-h", "-d", "--dyn-syms", str(path)],
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            timeout=45, check=True)
+                            timeout=45, check=True, env=dict(os.environ, LC_ALL="C"))
     if result.stderr.strip():
         raise ValueError("readelf emitted warnings")
     headers = dict(re.findall(r"^\s*(Class|Data|Type|Machine):\s*(.+)$", result.stdout, re.M))
@@ -129,6 +130,7 @@ def build(args):
     readelf = Path("/usr/bin/readelf")
     v5.check(os.access(readelf, os.X_OK), "Install host binutils")
     v5.check(1 <= args.max_replay <= 12, "Max replay must be 1-12")
+    limit = None if args.all_eligible else args.max_replay
     archive = v5.input_archive(args.archive) if args.archive else {}
     v5.run(tools/"avbtool", "verify_image", "--image", stock)
     v5.run(tools/"fsck.erofs", source)
@@ -140,23 +142,26 @@ def build(args):
         replacements, held, replay, provenance = {}, {}, {}, {}
         with v5.mounted(stock, work/"stock") as a, v5.mounted(source, work/"candidate") as b:
             before, rebuilt = v5.inventory(a), v5.inventory(b)
+            qspa = boot_contract.stock_contract(a, before)
             v5.check(set(v5.PINS) <= before.keys(), "Missing stock V5 paths")
             for path in ("etc/selinux/plat_sepolicy_vers.txt", "etc/selinux/genfs_labels_version.txt"):
                 v5.check((a/path).read_text().strip() == "202504", "Unexpected stock policy version: "+path)
             v5.check(any("security.selinux" in dict(r["xattrs"]) for r in before.values()),
                      "Stock file labels are unreadable")
-            v5.run("cp", "-a", "--preserve=all", a, tree)
-            v5.matched(before, v5.inventory(tree), {})
+            if not args.plan_only:
+                v5.run("cp", "-a", "--preserve=all", a, tree)
+                v5.matched(before, v5.inventory(tree), {})
             for rel, digest in v5.PINS.items():
                 data, origin = pinned_bytes(rel, b, args.v5_root, archive)
-                v5.replace_file(tree, rel, data)
+                if not args.plan_only:
+                    v5.replace_file(tree, rel, data)
                 replacements[rel] = digest
                 provenance[rel] = origin
             for rel in sorted(before.keys() & rebuilt.keys()):
                 if rel in v5.PINS or before[rel].get("sha256") == rebuilt[rel].get("sha256"):
                     continue
                 why = reason(rel, before[rel], rebuilt[rel])
-                if why is None and len(replay) >= args.max_replay:
+                if why is None and limit is not None and len(replay) >= limit:
                     why = "bounded-replay-limit"
                 if why is None:
                     try:
@@ -170,7 +175,8 @@ def build(args):
                 data = (b/rel).read_bytes()
                 digest = hashlib.sha256(data).hexdigest()
                 v5.check(digest == rebuilt[rel]["sha256"], "Candidate library changed: " + rel)
-                v5.replace_file(tree, rel, data)
+                if not args.plan_only:
+                    v5.replace_file(tree, rel, data)
                 replacements[rel] = digest
                 replay[rel] = {"stock_sha256": before[rel]["sha256"], "source_sha256": digest,
                                "dynamic_abi_equal": True}
@@ -183,10 +189,20 @@ def build(args):
                 "source_only_paths_not_replayed": sorted(rebuilt.keys()-before.keys()),
                 "stock_path_count": len(before), "source_path_count": len(rebuilt),
                 "stock_policy_version": "202504", "avb_footer": False,
-                "scope": "stock 11.5.6 contract plus pinned V5 plus bounded source-candidate media library replay",
+                "scope": "stock 11.5.6 contract plus pinned V5 plus ABI-screened source-candidate media library replay",
+                "replay_limit": limit, "all_eligible": args.all_eligible,
+                "stock_qspa_sha256": qspa, "stock_firmware_mount_dirs": boot_contract.MOUNT_DIRS,
                 "not_validated": ["VINTF against actual OTA", "boot", "runtime", "complete source-vendor equivalence"]
             }
         receipt = work/"report.json"
+        if args.plan_only:
+            result["status"] = "offline-plan-only-not-boot-verified" if replay else "no-eligible-source-library-replay-no-image"
+            v5.check(v5.sha(stock) == v5.NEW_VENDOR["sha256"] and v5.sha(source) == FAILED_SHA,
+                     "Input image changed during preflight")
+            receipt.write_text(json.dumps(result, indent=2, sort_keys=True)+"\n")
+            v5.export_new(receipt, report, uid, gid)
+            print("Offline plan:", report, "| eligible libraries:", len(replay), "| no vendor image generated.")
+            return 0 if replay else 2
         if not replay:
             result["status"] = "no-eligible-source-library-replay-no-image"
             receipt.write_text(json.dumps(result, indent=2, sort_keys=True)+"\n")
@@ -202,7 +218,12 @@ def build(args):
             f.truncate(v5.NEW_VENDOR["size"])
         v5.run(tools/"fsck.erofs", image)
         with v5.mounted(image, work/"final") as final:
-            normalizations = v5.matched(before, v5.inventory(final), replacements)
+            final_inventory = v5.inventory(final)
+            normalizations = v5.matched(before, final_inventory, replacements)
+            v5.check(boot_contract.stock_contract(final, final_inventory) == qspa,
+                     "Final stock firmware/QSPA contract mismatch")
+            v5.check(not boot_contract.contract_differences(before, final_inventory, v5.PINS),
+                     "Final mounted boot contract differs")
         v5.check(v5.sha(stock) == v5.NEW_VENDOR["sha256"] and v5.sha(source) == FAILED_SHA,
                  "Input image changed during build")
         result.update(metadata_verified=True, image_sha256=v5.sha(image),
@@ -232,7 +253,10 @@ def main():
         p.add_argument("--"+name, required=True, type=Path)
     p.add_argument("--v5-root", type=Path)
     p.add_argument("--archive", type=Path)
-    p.add_argument("--max-replay", type=int, default=12)
+    p.add_argument("--plan-only", action="store_true", help="Read-only image and ELF preflight; write the small report only")
+    group = p.add_mutually_exclusive_group()
+    group.add_argument("--max-replay", type=int, default=12)
+    group.add_argument("--all-eligible", action="store_true", help="Replay all ABI-screened eligible media libraries together")
     try:
         return build(p.parse_args())
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as exc:

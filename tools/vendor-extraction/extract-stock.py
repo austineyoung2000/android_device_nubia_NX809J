@@ -12,6 +12,7 @@ import sys
 from bt_config_policy import PROVIDERS as BT_CONFIG_PROVIDERS, receipts as bt_receipts
 from mapper_vintf import attach_stock_fragment, native_mapper_signature
 import dependency_policy as dependency
+import boot_contract_policy as boot_contract
 
 DEVICE = Path("device/nubia/NX809J")
 VENDOR = Path("vendor/nubia/NX809J")
@@ -424,6 +425,10 @@ def main():
         dump = out / "dump"
         dump.mkdir()
         run(b / "fsck.erofs", "--extract=" + str(dump / "vendor"), image)
+    qspa_receipt = boot_contract.qspa_receipt(dump / "vendor")
+    if reused:
+        require(previous.get("boot_contract_qspa") == qspa_receipt,
+                "Fresh extraction required for newly verified QSPA runtime files")
     present, missing = {}, {}
     for dst, src in sorted(blobs.items()):
         if regular(dump, src):
@@ -484,6 +489,7 @@ def main():
         "source_runtime_replacements": source_runtime,
         "runtime_retention": retention,
         "runtime_dependency_policy": dependency_receipt,
+        "boot_contract_qspa": qspa_receipt,
         "unresolved_direct_device_paths": sorted(direct_review),
         "input_sha256": expected["sha256"], "device": "NX809J",
         "candidate_entries": len(blobs), "present": present, "missing": missing,
@@ -589,6 +595,7 @@ def main():
     print("Existing RR RFS link modules:", len(report["source_rfs_symlink_providers"]),
           "existing CNE link:", len(report["source_cne_symlink_provider"]), flush=True)
     dependency.generate(staged_vendor, dump, dependency_receipt)
+    boot_contract.generate_qspa(staged_vendor, dump / "vendor", qspa_receipt)
     report["source_bt_config_providers"] = bt_receipts(retention["configs"])
     print("Retained five existing RR Bluetooth configuration providers with stock receipts.", flush=True)
     for name in retention["extract_utils_libraries"]:

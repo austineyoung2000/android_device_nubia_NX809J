@@ -45,3 +45,8 @@
 /(vendor|system/vendor)/bin/init\.zte\.post_boot\.sh                    u:object_r:vendor_qti_init_shell_exec:s0
 /(vendor|system/vendor)/bin/start_wifi_sniffer_log\.sh                  u:object_r:vendor_qti_init_shell_exec:s0
 /(vendor|system/vendor)/bin/stop_wifi_sniffer_log\.sh                   u:object_r:vendor_qti_init_shell_exec:s0
+
+# Stock 11.5.6 running OEM service domains; strict 202604 policy projection passed.
+/(vendor|system/vendor)/bin/hw/vendor\.btaudio_intermediate\.btaudiointeraidl-service u:object_r:btaudio_intermediate_default_exec:s0
+/(vendor|system/vendor)/bin/NookModemDaemon u:object_r:nook_modem_daemon_exec:s0
+/(vendor|system/vendor)/bin/init\.NookModemDaemon\.sh u:object_r:init_nook_modem_daemon_exec:s0

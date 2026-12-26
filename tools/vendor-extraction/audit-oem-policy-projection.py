@@ -23,8 +23,8 @@ GROUPS = {
     'ldd': (
         'hal_ldd_cmd_default hal_ldd_cmd_default_exec hal_ldd_cmd hal_ldd_cmd_client '
         'hal_ldd_cmd_server hal_ldd_cmd_service',
-        'battery_record_data_file vendor_charger_data_file oem_blk_device'),
-    'battery-record': ('battery_record_daemon battery_record_daemon_exec', 'battery_record_data_file'),
+        'battery_record_data_file vendor_charger_data_file oem_blk_device sysfs_healthd'),
+    'battery-record': ('battery_record_daemon battery_record_daemon_exec', 'battery_record_data_file sysfs_healthd'),
 }
 TOKEN = re.compile(r'[\w.-]+')
 DECL = re.compile(r'^\((type|typeattribute) ([^\s)]+)\)$')
@@ -134,14 +134,55 @@ def project(stock, source, old_map, new_map, names):
             mapping_changes[old] = {'historical':values,'current':new_map[current]}
             extra.extend(['(typeattribute '+name+')','(typeattributeset '+name+' '+values[0]+')'])
     projected = [TOKEN.sub(lambda m:replacements.get(m[0],m[0]), l) for l in chosen]
+    declared = source_decls.keys() | symbols(extra+projected).keys()
+    for l in projected:
+        m = re.match(r'^\((?:allow|dontaudit|neverallow|allowx|neverallowx|dontauditx|typetransition) (\S+) (\S+) ', l)
+        if m and set(m.groups()) - declared - {'self'}:
+            raise ValueError('Unresolved direct rule symbols: '+l)
     return '\n'.join(extra+projected)+'\n', {'new_symbols':sorted(new),'rule_count':sum(l.startswith(RULES) for l in chosen),'mapping_changes':mapping_changes}
+
+def te_statements(cil):
+    """Translate only the known, strict-tested OEM subset to equivalent TE."""
+    out, pred = set(), {}
+    def unv(x):
+        return re.sub(r'_202604\b','',x)
+    for l in cil.splitlines():
+        if (m:=re.fullmatch(r'\(type (\w+)\)',l)):
+            out.add('type '+m[1]+';')
+        elif (m:=re.fullmatch(r'\(typeattribute (\w+)\)',l)):
+            if not m[1].startswith('nx809j_projection_'):
+                out.add('attribute '+m[1]+';')
+        elif (m:=re.fullmatch(r'\(typeattributeset (\w+) \(and \(domain\) \(not \(([^()]+)\)\)\)\)',l)):
+            pred[m[1]]='{ domain '+' '.join('-'+unv(x) for x in m[2].split())+' }'
+        elif (m:=re.fullmatch(r'\(typeattributeset (\w+) \(([^()]+)\)\)',l)):
+            out.update('typeattribute '+unv(x)+' '+unv(m[1])+';' for x in m[2].split())
+        elif l.startswith('(roletype object_r '):
+            pass  # checkpolicy assigns object_r to declared types
+        elif (m:=re.fullmatch(r'\((allow|neverallow|dontaudit) (\w+) (\w+) \((\w+) \(([^()]+)\)\)\)',l)):
+            op,src,tgt,cl,perms=m.groups()
+            out.add(f'{op} {unv(src)} {unv(tgt)}:{cl} {{ {perms} }};')
+        elif (m:=re.fullmatch(r'\(typetransition (\w+) (\w+) (\w+) (\w+)\)',l)):
+            src,tgt,cl,result=map(unv,m.groups())
+            out.add(f'type_transition {src} {tgt}:{cl} {result};')
+        elif (m:=re.fullmatch(r'\(allowx (\w+) (\w+) \(ioctl (\w+) \(\(range (0x[0-9a-f]+) (0x[0-9a-f]+)\)\)\)\)',l)):
+            src,tgt,cl,start,end=m.groups()
+            out.add(f'allowxperm {unv(src)} {unv(tgt)}:{cl} ioctl {{ {start}-{end} }};')
+        else:
+            raise ValueError('Unsupported validated TE translation: '+l)
+    return {re.sub(r'nx809j_projection_base_typeattr_\d+_202504',lambda m:pred[m[0]],l) for l in out}
+
+def verify_te(path, cil):
+    expected=te_statements(cil)
+    actual={l.split('#',1)[0].strip() for l in path.read_text().splitlines() if l.split('#',1)[0].strip()}
+    return {'match':actual==expected,'missing':sorted(expected-actual),'unexpected':sorted(actual-expected),
+            'statement_count':len(expected)}
 
 def strict_link(secilc, files, output):
     cmd=[str(secilc),str(files[0]),'-m','-M','true','-G','-c','30','-o',str(output),'-f','/dev/null']+[str(x) for x in files[1:]]
     result=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace',timeout=180)
     return {'exit':result.returncode,'log':result.stdout,'sha256':sha(output) if result.returncode==0 and output.is_file() else None}
 
-def audit(root, secilc):
+def audit(root, secilc, device_policy=None):
     working, experimental, platform = (root/x for x in ('working','experimental','platform'))
     w=working/'vendor/etc/selinux/vendor_sepolicy.cil'
     e=experimental/'vendor/etc/selinux/vendor_sepolicy.cil'
@@ -153,18 +194,24 @@ def audit(root, secilc):
     stock_lines=[l for f in (w,w.with_name('plat_pub_versioned.cil')) for l in f.read_text().splitlines()]
     source_lines=[l for f in actual for l in f.read_text().splitlines()]
     old_map,new_map=mappings(stock_files),mappings(actual)
-    report={'baseline':{},'probes':{},'limitations':['Diagnostic projections only: not source policy, not installable, no runtime grant made.', 'Only direct selected-domain rules and required symbol declarations; indirect OEM dependencies need review.', 'No strict check is disabled. Passing a projection is not boot proof.']}
+    report={'baseline':{},'probes':{},'source_statement_parity':{},'limitations':['Diagnostic projections only: not source policy, not installable, no runtime grant made.', 'Only direct selected-domain rules and required symbol declarations; indirect OEM dependencies need review.', 'No strict check is disabled. Passing a projection is not boot proof.']}
     for n,files in [('actual-live-platform',actual),('staged-platform',staged)]:
         print('Strict baseline: '+n,flush=True)
         report['baseline'][n]=strict_link(secilc,files,root/(n+'.policy'))
         report['baseline'][n]['inputs']={str(f.relative_to(root)):sha(f) for f in files}
-    for names in [*( (g,) for g in GROUPS ),tuple(GROUPS)]:
+    for names in [*((g,) for g in GROUPS), ('bluetooth-intermediate','nook-modem'), tuple(GROUPS)]:
         name='+'.join(names)
         print('Strict diagnostic projection: '+name,flush=True)
         try:
             cil,info=project(stock_lines,source_lines,old_map,new_map,names)
+            if device_policy is not None and len(names)==1 and name in ('bluetooth-intermediate','nook-modem'):
+                source_name={'bluetooth-intermediate':'btaudio_intermediate.te','nook-modem':'nook_modem.te'}[name]
+                report['source_statement_parity'][name]=verify_te(device_policy/source_name,cil)
             path=root/(name+'.cil');path.write_text(cil)
             info['strict']=strict_link(secilc,[*actual,path],root/(name+'.policy'))
+            lines=cil.splitlines()
+            hits=re.findall(re.escape(str(path))+r':(\d+)', info['strict']['log'])
+            info['compiler_lines']={n:lines[int(n)-1] for n in hits if 1<=int(n)<=len(lines)}
             report['probes'][name]=info
         except ValueError as exc:
             report['probes'][name]={'blocked':str(exc)}
@@ -174,12 +221,13 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--bundle',type=Path,required=True)
     p.add_argument('--secilc',type=Path,required=True)
+    p.add_argument('--device-policy',type=Path,help='Check exact TE statement parity of the two already strict-tested groups')
     a=p.parse_args()
     with tempfile.TemporaryDirectory(prefix='nx809j-oem-policy-') as tmp:
         root=Path(tmp)
         extract(a.bundle,root/'archives')
         for name in ('working','experimental','platform'):
             extract(root/'archives'/(name+'.tar'),root/name)
-        print(json.dumps(audit(root,a.secilc),indent=2,sort_keys=True))
+        print(json.dumps(audit(root,a.secilc,a.device_policy),indent=2,sort_keys=True))
 if __name__=='__main__':
     main()

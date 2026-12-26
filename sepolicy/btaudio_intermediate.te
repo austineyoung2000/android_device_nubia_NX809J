@@ -1,0 +1,52 @@
+# NX809J stock 11.5.6 OEM contract, scoped to experimental device policy.
+# Translated from the strict-passing 202604 diagnostic; no additional allow rules.
+
+type btaudio_intermediate_default;
+type btaudio_intermediate_default_exec;
+type btaudio_hal_inter_service;
+type btaudio_intermediate_service;
+attribute btaudio_intermediate;
+attribute btaudio_intermediate_client;
+attribute btaudio_intermediate_server;
+
+typeattribute btaudio_intermediate_default domain;
+typeattribute btaudio_intermediate_default_exec file_type;
+typeattribute btaudio_intermediate_default_exec exec_type;
+typeattribute btaudio_intermediate_default_exec vendor_file_type;
+typeattribute btaudio_intermediate_service protected_service;
+typeattribute btaudio_intermediate_service service_manager_type;
+typeattribute btaudio_hal_inter_service hwservice_manager_type;
+typeattribute btaudio_intermediate_service hal_service_type;
+typeattribute btaudio_intermediate_default halserverdomain;
+typeattribute btaudio_intermediate_default btaudio_intermediate;
+typeattribute system_app btaudio_intermediate_client;
+typeattribute system_server btaudio_intermediate_client;
+typeattribute hal_audio_default btaudio_intermediate_client;
+typeattribute btaudio_intermediate_default btaudio_intermediate_server;
+
+allow init btaudio_intermediate_default_exec:file { read getattr map execute open };
+allow init btaudio_intermediate_default:process { transition };
+allow btaudio_intermediate_default btaudio_intermediate_default_exec:file { read getattr map execute open entrypoint };
+dontaudit init btaudio_intermediate_default:process { noatsecure };
+allow init btaudio_intermediate_default:process { siginh rlimitinh };
+type_transition init btaudio_intermediate_default_exec:process btaudio_intermediate_default;
+allow btaudio_intermediate_client btaudio_intermediate_server:binder { call transfer };
+allow btaudio_intermediate_server btaudio_intermediate_client:binder { transfer };
+allow btaudio_intermediate_client btaudio_intermediate_server:fd { use };
+allow btaudio_intermediate_server btaudio_intermediate_client:binder { call transfer };
+allow btaudio_intermediate_client btaudio_intermediate_server:binder { transfer };
+allow btaudio_intermediate_server btaudio_intermediate_client:fd { use };
+allow btaudio_intermediate_client servicemanager:binder { call transfer };
+allow servicemanager btaudio_intermediate_client:binder { call transfer };
+allow btaudio_intermediate_server servicemanager:binder { call transfer };
+allow servicemanager btaudio_intermediate_server:binder { call transfer };
+allow btaudio_intermediate_client btaudio_intermediate_service:service_manager { find };
+allow btaudio_intermediate_server btaudio_intermediate_service:service_manager { add find };
+neverallow { domain -btaudio_intermediate_server } btaudio_intermediate_service:service_manager { add };
+neverallow { domain -atrace -dumpstate -shell -system_app -traceur_app -btaudio_intermediate_client -btaudio_intermediate_server } btaudio_intermediate_service:service_manager { find };
+allow btaudio_intermediate_default vndbinder_device:chr_file { ioctl read write getattr lock append map open watch watch_reads };
+allow btaudio_intermediate_default vndservicemanager:binder { call transfer };
+allow servicemanager btaudio_intermediate_server:binder { transfer };
+allow btaudio_intermediate_server servicemanager:fd { use };
+allow system_app btaudio_intermediate_default:binder { call transfer };
+allow hal_audio_default btaudio_intermediate_default:binder { call transfer };

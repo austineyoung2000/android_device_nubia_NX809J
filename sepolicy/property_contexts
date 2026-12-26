@@ -1,0 +1,3 @@
+# Exact stock vendor-owned Nook modem property prefixes.
+persist.vendor.nook.modem. u:object_r:vendor_nook_modem_prop:s0 prefix string
+vendor.nook.modem. u:object_r:vendor_nook_modem_prop:s0 prefix string

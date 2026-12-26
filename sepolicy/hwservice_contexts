@@ -1,0 +1,2 @@
+# Legacy stock service lookup label (no new access grants).
+vendor.btaudio_intermediate.btaudiointeraidl::IVendorBtAudioInter u:object_r:btaudio_hal_inter_service:s0

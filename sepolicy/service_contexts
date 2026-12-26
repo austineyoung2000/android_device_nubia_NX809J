@@ -1,0 +1,5 @@
+# Exact stock NX809J AIDL service names.
+vendor.btaudio_intermediate.btaudiointeraidl.IVendorBtAudioInter/default u:object_r:btaudio_intermediate_service:s0
+vendor.zte.nook.modem.IModem/default u:object_r:hal_nook_modem_service:s0
+vendor.zte.nook.modem.IModem/instance0 u:object_r:hal_nook_modem_service:s0
+vendor.zte.nook.modem.IModem/instance1 u:object_r:hal_nook_modem_service:s0

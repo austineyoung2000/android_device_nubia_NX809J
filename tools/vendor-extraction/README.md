@@ -215,3 +215,45 @@ reference tree with `--v5-root /path/to/mounted/working/vendor`. If no exact
 V5 hash can be recovered, the tool refuses to produce an image. The output
 does not supersede the current V5 build or authorize a flash. The normal
 production vendor and Pixel repositories are not changed.
+
+### Full offline dependency evidence audit
+
+`audit-offline-closure.py` reads the two pinned stock/failed EROFS images through
+read-only mounts. It enumerates every regular vendor ELF object, checks
+architecture, DT_NEEDED, SONAME, runpath, strong undefined dynamic symbols,
+and exported symbols. It classifies direct candidate consumers of absent
+stock vendor providers, alternative names, dependencies that might resolve
+outside vendor, and stock exports imported by consumers but absent from the
+candidate providers. It traces the donor closure of missing init services
+(including QSPA), reports init/VINTF differences, labels and IDs/modes,
+firmware mount roots, source module-info hints, and available linker configuration.
+It examines the normal NX809J staging partitions as external provider hints.
+The eight V5 exact references are checked individually and traced in a virtual
+dependency graph only; not one actual file is replaced.
+
+Host-only regression check:
+```bash
+python3 device/nubia/NX809J/tools/vendor-extraction/test-audit-offline-closure.py
+```
+
+Run from the normal Linux build account using sudo with existing verified inputs:
+```bash
+sudo python3 device/nubia/NX809J/tools/vendor-extraction/audit-offline-closure.py \
+  --stock "$HOME/nx809j-11.5.6-vendor-audit/images/vendor_a.img" \
+  --candidate "$PWD/out/nx809j-source-vendor-probe/target/product/NX809J/vendor.img" \
+  --product "$PWD/out/target/product/NX809J" \
+  --probe-product "$PWD/out/nx809j-source-vendor-probe/target/product/NX809J" \
+  --report "$HOME/nx809j-offline-closure-report.json"
+```
+
+Use new report filenames. Optional `--linker-config` and `--apex-paths` point to
+read-only diagnostic captures from the known-working NX809J ROM; these are
+external hints, not evidence of candidate namespace access. No device is
+required. The audit does not open compressed APEX payloads or emulate Bionic
+namespaces, and reports any incomplete readelf/XML/init parsing. Missing
+DT_NEEDED consumers do not prove a stock library unnecessary: it may be
+dlopen-loaded or used by a service missing from the failed image. Module-info
+is only an ownership hint, including source directories, not proof of a
+compatible installed vendor variant. Review the resulting evidence before
+choosing or adding any providers. No Android build, image generation, signing,
+flashing, kernel change, or V5 source change is performed.

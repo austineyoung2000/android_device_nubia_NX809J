@@ -496,3 +496,12 @@ reconstructed host source-compiler results, ten exact executable label
 candidates, and acoustic-service evidence. The new `.review` files are
 inactive, not a replacement for a native Android policy-only build. The
 existing audited policy receipt and vendorimage guard remain unchanged.
+
+### Native policy-only and remaining context evidence
+
+See [NATIVE-PREFLIGHT.md](policy-candidates/NATIVE-PREFLIGHT.md) for the
+expanded binary comparison, context ownership evidence and acoustic
+blocker. The reconstructed source binary is not equivalent to the strict
+projection. `probe-oem-policy-only.sh` prepares a separate NX809J policy-only
+compile, not a ROM build. Compiled evidence must be reviewed before
+promotion; existing guards and the V5 stack remain unchanged.

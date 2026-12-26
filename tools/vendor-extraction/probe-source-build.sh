@@ -463,10 +463,18 @@ patched.write_text(original.rstrip() + "\n\n# NX809J 11.5.6 stock vendor board A
 print("Verified RR property-only override support; prepared private board config overlay.")
 PY_BOARD
 
+# The old graph emitted legacy VINTF copy recipes but the mounted image omitted
+# their files. Keep the RR source declarations, migrate their ownership only.
+VINTF_PATCH=$(mktemp -d "$WORK/source-vintf-probe.XXXXXXXX")
+python3 "$TOOLS_DIR/source-vintf-owners.py" prepare "$SRC" "$VINTF_PATCH"
+while IFS= read -r package; do
+    printf '\nPRODUCT_PACKAGES += %s\n' "$package" >> "$QSPA_PATCH"
+done < <(python3 "$TOOLS_DIR/source-vintf-owners.py" packages)
+
 # The image root, not PRODUCT_OUT staging, must own the firmware mount directories.
 python3 "$TOOLS_DIR/boot_contract_policy.py" verify "$WORK"
 # Check actual donor file mode/owner/capabilities before graph or image work.
-sudo python3 "$TOOLS_DIR/boot_contract_policy.py" metadata-preflight "$WORK/images/vendor.img"
+sudo env PYTHONDONTWRITEBYTECODE=1 python3 "$TOOLS_DIR/boot_contract_policy.py" metadata-preflight "$WORK/images/vendor.img"
 FSGEN="$SRC/build/soong/fsgen/filesystem_creator.go"
 FSGEN_PATCH=$(mktemp "$WORK/fsgen-nx809j-probe.XXXXXXXX")
 python3 "$TOOLS_DIR/boot_contract_policy.py" fsgen "$FSGEN" "$FSGEN_PATCH"
@@ -475,14 +483,17 @@ command -v sudo >/dev/null
 command -v unshare >/dev/null
 echo "Building target $TARGET with isolated output: $OUT"
 echo "The existing vendor directory and legacy GPU JNI provider are only overlaid within a private mount namespace."
-sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" "$HEADER_BP" "$HEADER_PATCH" "$DEVICE_BP" "$DEVICE_PATCH" "$INIT_TARGET" "$INIT_PATCH" "$QSPA_MK" "$QSPA_PATCH" "$BT_PATCH" "$MAPPER_BP" "$MAPPER_PATCH" "$TOOLS_DIR" "$WORK" "$BOARD_CONFIG" "$BOARD_PATCH" "$FSGEN" "$FSGEN_PATCH" <<'ROOT'
+sudo unshare --mount --propagation private -- bash -s -- "$SRC" "$CANDIDATE" "$MOUNTPOINT" "$OUT" "$(id -un)" "$HOME" "$PATH" "$LEGACY" "$EMPTY" "$TARGET" "$HEADER_BP" "$HEADER_PATCH" "$DEVICE_BP" "$DEVICE_PATCH" "$INIT_TARGET" "$INIT_PATCH" "$QSPA_MK" "$QSPA_PATCH" "$BT_PATCH" "$MAPPER_BP" "$MAPPER_PATCH" "$TOOLS_DIR" "$WORK" "$BOARD_CONFIG" "$BOARD_PATCH" "$FSGEN" "$FSGEN_PATCH" "$VINTF_PATCH" <<'ROOT'
 set -euo pipefail
-src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10} header_bp=${11} header_patch=${12} device_bp=${13} device_patch=${14} init_target=${15} init_patch=${16} qspa_mk=${17} qspa_patch=${18} bt_patch=${19} mapper_bp=${20} mapper_patch=${21} tools_dir=${22} work=${23} board_config=${24} board_patch=${25} fsgen=${26} fsgen_patch=${27}
+src=$1 candidate=$2 mountpoint=$3 out=$4 owner=$5 home=$6 user_path=$7 legacy=$8 empty=$9 target=${10} header_bp=${11} header_patch=${12} device_bp=${13} device_patch=${14} init_target=${15} init_patch=${16} qspa_mk=${17} qspa_patch=${18} bt_patch=${19} mapper_bp=${20} mapper_patch=${21} tools_dir=${22} work=${23} board_config=${24} board_patch=${25} fsgen=${26} fsgen_patch=${27} vintf_patch=${28}
 mount --bind "$candidate" "$mountpoint"
 mount -o remount,bind,ro "$mountpoint"
 bt_input="$src/hardware/interfaces/bluetooth/audio/utils/le_audio_configuration_set"
 bt_stock="$candidate/stock-runtime/etc/aidl/le_audio"
 cleanup() {
+    for bp in "${vintf_overlays[@]}"; do
+        umount "$src/${bp#"$vintf_patch/"}" || true
+    done
     for kind in configurations scenarios; do
         if mountpoint -q "$bt_input/audio_set_$kind.json"; then
             umount "$bt_input/audio_set_$kind.json" || true
@@ -498,7 +509,13 @@ cleanup() {
     if [[ -n "$empty" ]]; then umount "$legacy" || true; fi
     umount "$mountpoint" || true
 }
+mapfile -t vintf_overlays < <(find "$vintf_patch" -type f -name Android.bp | sort)
+[[ ${#vintf_overlays[@]} == 4 ]]
 trap cleanup EXIT
+for bp in "${vintf_overlays[@]}"; do
+    mount --bind "$bp" "$src/${bp#"$vintf_patch/"}"
+    mount -o remount,bind,ro "$src/${bp#"$vintf_patch/"}"
+done
 mount --bind "$fsgen_patch" "$fsgen"
 mount -o remount,bind,ro "$fsgen"
 mount --bind "$board_patch" "$board_config"
@@ -546,6 +563,7 @@ python3 "$3/audit-copy-owners.py" --work "$4" \
     --out "$4/copy-owner-preflight.json" --require-retained-providers
 python3 "$3/dependency_policy.py" graph "$4" "$OUT_DIR/soong/installs-lineage_NX809J.mk"
 python3 "$3/boot_contract_policy.py" graph "$4" "$OUT_DIR/soong/installs-lineage_NX809J.mk"
+python3 "$3/source-vintf-owners.py" graph "$OUT_DIR/soong/installs-lineage_NX809J.mk"
 if [[ "$2" == vendorimage ]]; then
     m "$2" flatc
 fi
@@ -580,7 +598,7 @@ else
     python3 "$TOOLS_DIR/dependency_policy.py" installed "$WORK" "$PRODUCT" || audit_rc=1
     # Inspect the final read-only EROFS filesystem, even if staging audits pass.
     # A property-only board API override does not migrate compiled SELinux policy.
-    sudo python3 "$TOOLS_DIR/boot_contract_policy.py" audit "$WORK/images/vendor.img" "$PRODUCT/vendor.img" |
+    sudo env PYTHONDONTWRITEBYTECODE=1 python3 "$TOOLS_DIR/boot_contract_policy.py" audit "$WORK/images/vendor.img" "$PRODUCT/vendor.img" |
         tee "$WORK/mounted-boot-contract.json" || audit_rc=1
     [[ "$audit_rc" == 0 ]] || { echo "Static vendor contract failed; do not package or flash." >&2; exit 1; }
     echo "Source vendor image passed static contract only; boot remains unverified."

@@ -275,7 +275,7 @@ def verify_stock_owners(inventory):
         require(info.get("type") == stat.S_IFREG and info.get("mode") == 0o755 and
                 info.get("uid") == uid and info.get("gid") == uid and
                 "security.capability" not in dict(info.get("xattrs", ())),
-                "Donor fs_config metadata requires review: " + rel)
+                "Donor fs_config metadata requires review: " + rel + ": " + repr(info))
 
 
 def stock_contract(root, inventory):
@@ -370,6 +370,7 @@ def metadata_preflight(stock):
                 records[rel] = {"type": stat.S_IFMT(st.st_mode),
                                 "mode": stat.S_IMODE(st.st_mode), "uid": st.st_uid,
                                 "gid": st.st_gid, "xattrs": v5.attributes(p)}
+            print(json.dumps(records, indent=2, sort_keys=True), flush=True)
             verify_stock_owners(records)
             print("Verified donor owner/mode and absence of file capability xattrs for five files.")
     finally:
@@ -391,6 +392,13 @@ def audit(stock, candidate):
             direct_hal_receipt(a)
             errors = contract_differences(before, after, v5.PINS)
             errors.extend(runtime_config_differences(a, b))
+            spec = importlib.util.spec_from_file_location("source_vintf", Path(__file__).with_name("source-vintf-owners.py"))
+            source_vintf = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(source_vintf)
+            try:
+                source_vintf.installed(b)
+            except (ValueError, OSError, ET.ParseError) as exc:
+                errors.append("Source VINTF installation: " + str(exc))
             result = {"status": "blocked" if errors else "static-contract-only-not-boot-verified",
                       "candidate_sha256": sha(candidate), "errors": errors,
                       "stock_paths_missing": sorted(before.keys()-after.keys()),

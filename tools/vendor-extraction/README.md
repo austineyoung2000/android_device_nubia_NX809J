@@ -345,3 +345,30 @@ policy inventory and Android init selection code. The failed probe remains
 unqualified for a new flash; the 202504/202604 policy discrepancy and other
 stock HAL declarations require further review. Do not change the V5 pins,
 Pixel device configs, or normal build branches.
+
+### Existing graph owners versus actual image
+
+The maintainer's owner/policy evidence confirms four legacy checked VINTF
+copy recipes (Bluetooth audio, power, AGM, PAL) and a native audio core
+fragment recipe exist in the old graph, but are absent from its actual
+vendor image. Keep their existing RR source service/library implementations
+and original source XML versions; do not restore outdated stock declarations
+on those providers. Migrate each of the four exact single-file
+`vintf_fragments` properties to a separate native `vintf_fragment` module
+in a private read-only Android.bp overlay, explicitly select all four
+plus the existing native audio core module, and validate one graph owner
+and the installed AIDL instances in the mounted image. No changes to the
+checked-out source or V5 are made. The old graph is not proof that the
+new packaging works; the fresh graph and image checks remain mandatory.
+
+The donor metadata preflight refused bin/cnd. The diagnostic now prints all
+five actual xattr/UID/GID/mode records before refusing any mismatch. Do not
+assume the capability masks are zero; review actual donor xattrs before
+changing config.fs or building. Suppress root Python bytecode writes in
+the probe to avoid cleanup failures in a user-owned working directory.
+The normal staged system contains mappings/genfs policy for both 202504
+and 202604; the staged vendor version text is 202604 even in the directory
+with stock-derived CIL bytes. Do not infer the mounted policy contract
+from the mutable staging directory or edit its version text. The mounted
+donor and candidate must be compared in conjunction with the real platform
+and ODM policy inputs.

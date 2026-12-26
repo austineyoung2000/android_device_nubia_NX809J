@@ -18,6 +18,34 @@ QSPA_LIB = "lib64/vendor.qti.hardware.qspa-V1-ndk.so"
 QSPA_LIB_SHA = "a80a0e542534665eb9b754176d6268f812cd0eab4e93c01efbac68ec5f08d336"
 QSPA = ("bin/vendor.qti.qspa-service", "etc/init/vendor.qti.qspa-service.rc",
         "etc/init/qspa_vendor.rc", "etc/vintf/manifest/vendor.qti.qspa-service.xml", QSPA_LIB)
+# Live NX809J RR service contract: all four groups were running and the relevant
+# AIDL HALs were registered. Preserve exact donor providers; never synthesize HALs.
+SERVICE_GROUPS = {
+    "gto_secure_element_aidl_service": (
+        "bin/hw/android.hardware.secure_element-service-aidl",
+        "etc/init/android.hardware.secure_element.rc",
+        ("lib64/android.hardware.secure_element.thales.libse.so",)),
+    "vendor.audioadsprpcd_audiopd": (
+        "bin/audioadsprpcd", "etc/init/vendor.qti.audio-adsprpc-service.rc", ()),
+    "vendor.drm-clearkey-service": (
+        "bin/hw/android.hardware.drm-service.clearkey",
+        "etc/init/android.hardware.drm-service.clearkey.rc", ()),
+    "vendor.ipacm": (
+        "bin/ipacm", "etc/init/ipacm.rc",
+        ("lib64/libnetfilter_conntrack.so", "lib64/libnfnetlink.so")),
+}
+SERVICE_ELF_SHA = {
+    "bin/hw/android.hardware.secure_element-service-aidl": "1fd3b178e5ae3dc62aaa86d5ba1efefac91c61167fdcce1b9507e957ab0e4bdb",
+    "lib64/android.hardware.secure_element.thales.libse.so": "57665ccbb7daf49a166107877682467a6759360b7198d62437ca0c3962e5ee40",
+    "bin/audioadsprpcd": "acef925492dec609c24e4990dbc847509d885306ac722b357ddcac563ec1b206",
+    "bin/hw/android.hardware.drm-service.clearkey": "39b0fe45d3a50a381d6b618cee8f469dd14319fc73059306aaf24b8205584409",
+    "bin/ipacm": "68591f109bfec7b02087cdb0f72279c0b14992cf4dacc10e620675da7db87f30",
+    "lib64/libnetfilter_conntrack.so": "035c575658f5daacadae6aef147d86e37883d393950c941d72d8d28b0ef09f08",
+    "lib64/libnfnetlink.so": "214f17713b07086d01355ae0c261abe2f9489404e6201ed7eb895ebbf1149429",
+}
+CLEARKEY_MANIFEST = "etc/vintf/manifest/android.hardware.drm-service.clearkey.xml"
+CLEARKEY_MODULE = "nx809j_stock_clearkey_vintf"
+SERVICE_FILES = tuple(SERVICE_ELF_SHA) + tuple(x[1] for x in SERVICE_GROUPS.values()) + (CLEARKEY_MANIFEST,)
 CONFIG = "etc/qspa_application_packages.xml"
 VERSIONS = ("etc/selinux/plat_sepolicy_vers.txt", "etc/selinux/genfs_labels_version.txt")
 MODULE = "nx809j_stock_qspa_vintf"
@@ -97,6 +125,50 @@ def generate_qspa(stage, stock, receipt):
                 '    src: "stock-runtime/' + QSPA[3] + '",\n    vendor: true,\n}\n')
 
 
+def service_receipt(stock):
+    paths = {rel: regular(stock, rel) for rel in SERVICE_FILES}
+    for rel, expected in SERVICE_ELF_SHA.items():
+        with paths[rel].open("rb") as f:
+            header = f.read(20)
+        require(header[:6] == b"\x7fELF\x02\x01" and header[16:20] == b"\x03\x00\xb7\x00",
+                "Unexpected stock service AArch64 ELF: " + rel)
+        require(sha(paths[rel]) == expected, "Service ELF digest differs from offline audit: " + rel)
+    for service, (binary, rc, _) in SERVICE_GROUPS.items():
+        exe = "/system/vendor/" + binary if service == "vendor.ipacm" else "/vendor/" + binary
+        require(re.search(r"(?m)^service\s+" + re.escape(service) + r"\s+" + re.escape(exe) + r"(?:\s|$)",
+                          paths[rc].read_text()), "Unexpected stock init service: " + service)
+    manifest = ET.parse(paths[CLEARKEY_MANIFEST]).getroot()
+    require(manifest.tag == "manifest" and any(
+        hal.findtext("name") == "android.hardware.drm" and
+        any(x.text == "IDrmFactory/clearkey" for x in hal.findall("fqname"))
+        for hal in manifest.findall("hal")), "Unexpected stock ClearKey manifest")
+    return {rel: sha(p) for rel,p in paths.items()}
+
+
+def generate_services(stage, stock, receipt):
+    require(service_receipt(stock) == receipt, "Stock live service receipt mismatch")
+    mk, bp = stage / "NX809J-vendor.mk", stage / "Android.bp"
+    text = mk.read_text() + bp.read_text()
+    require(not any(rel in text for rel in SERVICE_FILES) and CLEARKEY_MODULE not in text,
+            "Potential duplicate live service provider; review source rules")
+    for rel in SERVICE_FILES:
+        dst = stage / "stock-runtime" / rel
+        require(not dst.exists() and not dst.is_symlink(), "Duplicate live service path: " + rel)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(regular(stock, rel), dst)
+    with mk.open("a") as f:
+        f.write("\n# Live-confirmed NX809J donor service closures; exact ELF and RC bytes.\n")
+        for rel in SERVICE_FILES:
+            if rel != CLEARKEY_MANIFEST:
+                f.write("PRODUCT_COPY_FILES += vendor/nubia/NX809J/stock-runtime/" + rel
+                        + ":$(TARGET_COPY_OUT_VENDOR)/" + rel + "\n")
+        f.write("PRODUCT_PACKAGES += " + CLEARKEY_MODULE + "\n")
+    with bp.open("a") as f:
+        f.write('\n// Exact stock ClearKey HAL declaration; secure-element manifest is already retained.\n'
+                'vintf_fragment {\n    name: "' + CLEARKEY_MODULE + '",\n'
+                '    src: "stock-runtime/' + CLEARKEY_MANIFEST + '",\n    vendor: true,\n}\n')
+
+
 def verify_generated(work):
     report = json.loads((work / "inventory.json").read_text())
     receipt = report.get("boot_contract_qspa")
@@ -106,6 +178,10 @@ def verify_generated(work):
     root = work / "source-root/vendor/nubia/NX809J"
     for rel, digest in receipt.items():
         require(sha(regular(root / "stock-runtime", rel)) == digest, "Generated QSPA mismatch: " + rel)
+    services = report.get("boot_contract_services")
+    require(services == service_receipt(stock), "Fresh live-service-aware extraction required")
+    for rel,digest in services.items():
+        require(sha(regular(root / "stock-runtime", rel)) == digest, "Generated live service mismatch: " + rel)
 
 
 def stock_contract(root, inventory):
@@ -126,7 +202,7 @@ def contract_differences(stock, candidate, pins):
     for rel in MOUNT_DIRS:
         if candidate.get(rel, {}).get("type") != stat.S_IFDIR:
             errors.append("missing mount directory: " + rel)
-    for rel in QSPA + (CONFIG,) + VERSIONS:
+    for rel in QSPA + SERVICE_FILES + (CONFIG,) + VERSIONS:
         if stock.get(rel, {}).get("sha256") != candidate.get(rel, {}).get("sha256"):
             errors.append("stock runtime/policy file differs: " + rel)
     for rel, expected in pins.items():
@@ -186,6 +262,7 @@ def audit(stock, candidate):
         with v5.mounted(stock, temp/"stock") as a, v5.mounted(candidate, temp/"candidate") as b:
             before, after = v5.inventory(a), v5.inventory(b)
             stock_contract(a, before)
+            service_receipt(a)
             errors = contract_differences(before, after, v5.PINS)
             errors.extend(runtime_config_differences(a, b))
             result = {"status": "blocked" if errors else "static-contract-only-not-boot-verified",

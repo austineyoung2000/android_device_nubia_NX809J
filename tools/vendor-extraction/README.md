@@ -281,3 +281,34 @@ The other major confirmed differences remain firmware mount roots, policy
 version, 46 SELinux label differences and 5 ownership differences. These
 require coherent policy/metadata migration, not a permissive policy or copied
 labels with undefined types. The audit remains static, not proof of boot.
+
+### Live NX809J service contract follow-up
+
+The live RR 11.5.6-derived vendor reports SELinux enforcing, board API and
+policy/genfs 202504, and all of QSPA, secure-element, IPA connection manager,
+Audio DSP RPC and ClearKey running. Secure Element SIM1/SIM2/eSE1 and
+ClearKey are actually registered. Restore the four remaining service ELF/RC
+closures from the exact donor: Thales library with its original secure
+element service; libnetfilter_conntrack and libnfnetlink with IPA; stock
+Audio DSP RPC; stock ClearKey service and its native VINTF fragment. QSPA
+already has its exact AIDL ELF and manifest. Secure Element's VINTF declaration
+was retained by the existing extractor; do not add a duplicate. Verify all
+seven service/library ELF SHA-256 pins, AArch64 headers, actual service command,
+and exact donor receipts. The runtime file set is included in the mounted
+contract gate. The extractor rejects duplicate local providers and the normal
+probe still checks install ownership; a fresh extraction is required.
+
+Do not infer that the qti-media disabled/oneshot service is unnecessary because
+it is stopped after boot. Its startup semantics remain to be verified.
+The working device also registers the ten stock-only HAL names and the other
+audio core instances. Resolve VINTF ownership (including already declared
+AGM/PAL fragments) against actual RR source installs before restoring any
+remaining manifest. Do not overwrite RR's deliberate health/Wi-Fi version
+changes, duplicate HAL instances, or modify the V5 display declarations.
+
+Four firmware partitions were positively observed mounted in the live dump;
+the fifth directory vm-system was observed but not mounted in the displayed
+mount list. Do not claim all five mounted. SELinux 202504 plus correct labels
+and ownership remain required; this commit does not migrate compiled source
+policy or prove the new image boots. No normal build, production V5, Pixel,
+or kernel repo change.

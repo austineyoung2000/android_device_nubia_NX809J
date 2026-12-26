@@ -83,6 +83,40 @@ class ContractTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 policy.qspa_receipt(root)
 
+    def test_live_service_closures(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            stock, generated = root/"stock", root/"generated"
+            generated.mkdir()
+            for name in ("NX809J-vendor.mk", "Android.bp"):
+                (generated/name).touch()
+            values = {rel:self.qspa_lib for rel in policy.SERVICE_ELF_SHA}
+            for service,(binary,rc,_) in policy.SERVICE_GROUPS.items():
+                prefix = "/system/vendor/" if service == "vendor.ipacm" else "/vendor/"
+                values[rc] = ("service " + service + " " + prefix + binary + "\n").encode()
+            values[policy.CLEARKEY_MANIFEST] = b'<manifest><hal format="aidl"><name>android.hardware.drm</name><fqname>IDrmFactory/clearkey</fqname></hal></manifest>'
+            for rel,data in values.items():
+                dst = stock/rel
+                dst.parent.mkdir(parents=True,exist_ok=True)
+                dst.write_bytes(data)
+            with patch.object(policy,"SERVICE_ELF_SHA",{rel: hashlib.sha256(data).hexdigest() for rel,data in values.items() if rel in policy.SERVICE_ELF_SHA}):
+                receipt = policy.service_receipt(stock)
+                policy.generate_services(generated,stock,receipt)
+                for rel,digest in receipt.items():
+                    self.assertEqual(policy.sha(generated/"stock-runtime"/rel),digest)
+                self.assertIn(policy.CLEARKEY_MODULE,(generated/"Android.bp").read_text())
+                mk = (generated/"NX809J-vendor.mk").read_text()
+                self.assertIn("PRODUCT_PACKAGES += " + policy.CLEARKEY_MODULE,mk)
+                for rel in policy.SERVICE_FILES:
+                    if rel != policy.CLEARKEY_MANIFEST:
+                        self.assertIn(":$(TARGET_COPY_OUT_VENDOR)/"+rel,mk)
+                with self.assertRaises(ValueError):
+                    policy.generate_services(generated,stock,receipt)
+                target = stock/"lib64/libnfnetlink.so"
+                target.write_bytes(self.qspa_lib+b"tampered")
+                with self.assertRaisesRegex(ValueError,"digest differs"):
+                    policy.service_receipt(stock)
+
     def test_mounts_policy_metadata_and_v5(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

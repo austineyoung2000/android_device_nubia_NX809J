@@ -426,9 +426,12 @@ def main():
         dump.mkdir()
         run(b / "fsck.erofs", "--extract=" + str(dump / "vendor"), image)
     qspa_receipt = boot_contract.qspa_receipt(dump / "vendor")
+    service_receipt = boot_contract.service_receipt(dump / "vendor")
     if reused:
         require(previous.get("boot_contract_qspa") == qspa_receipt,
                 "Fresh extraction required for newly verified QSPA runtime files")
+        require(previous.get("boot_contract_services") == service_receipt,
+                "Fresh extraction required for newly verified live service files")
     present, missing = {}, {}
     for dst, src in sorted(blobs.items()):
         if regular(dump, src):
@@ -490,6 +493,7 @@ def main():
         "runtime_retention": retention,
         "runtime_dependency_policy": dependency_receipt,
         "boot_contract_qspa": qspa_receipt,
+        "boot_contract_services": service_receipt,
         "unresolved_direct_device_paths": sorted(direct_review),
         "input_sha256": expected["sha256"], "device": "NX809J",
         "candidate_entries": len(blobs), "present": present, "missing": missing,
@@ -596,6 +600,7 @@ def main():
           "existing CNE link:", len(report["source_cne_symlink_provider"]), flush=True)
     dependency.generate(staged_vendor, dump, dependency_receipt)
     boot_contract.generate_qspa(staged_vendor, dump / "vendor", qspa_receipt)
+    boot_contract.generate_services(staged_vendor, dump / "vendor", service_receipt)
     report["source_bt_config_providers"] = bt_receipts(retention["configs"])
     print("Retained five existing RR Bluetooth configuration providers with stock receipts.", flush=True)
     for name in retention["extract_utils_libraries"]:

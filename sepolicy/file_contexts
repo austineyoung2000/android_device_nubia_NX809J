@@ -67,3 +67,7 @@
 /dev/block/platform/soc/1d84000\.ufshc/by-name/secdata        u:object_r:oem_blk_device:s0
 /dev/block/platform/soc/1d84000\.ufshc/by-name/cryptkey       u:object_r:oem_blk_device:s0
 /dev/block/platform/soc/1d84000\.ufshc/by-name/xbl_sc_logs           u:object_r:oem_blk_device:s0
+
+# Private NX809J policy-only review overlay
+/vendor/bin/qrtr-lookup u:object_r:zte_qrtrlookup_exec:s0
+/vendor/bin/zte_diag_callback u:object_r:zsubdiagcallback_exec:s0

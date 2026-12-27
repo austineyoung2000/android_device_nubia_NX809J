@@ -2,7 +2,7 @@
 
 Branch: `experimental/nx809j-battery-parity`. Device baseline `ab21fb1570ab124ac77f7d094f237aa89a75937a`;
 frameworks/base baseline `06d81008de76e55d50bc4a76416d384b45f7d0c1`,
-battery framework commit `1ccc2ea62f995ebb0643117ffe88817e489c8f8f`. Keep both manifest aliases identical.
+battery framework commit `f231c58efb8bce608dd319fa2c7c4d0e244f72f9`. Keep both manifest aliases identical.
 This overlay is NX809J-only. Replace the existing NX809J local-manifest copy
 (do not install a second overlay). Do not install this branch in a Pixel workspace.
 
@@ -17,10 +17,15 @@ This overlay is NX809J-only. Replace the existing NX809J local-manifest copy
   Battery proxy uses mV * µA / 1000, USB estimate uses µV * µA / 1000000.
   Zero/implausibly small high-voltage USB input is rejected against the positive
   battery proxy. This is a conservative heuristic, not a calibrated measurement.
-  No periodic framework polling; values are taken on existing battery broadcasts.
-  Raw OEM charger type and SOH are exposed in last-broadcast dumpsys battery and
-  hidden intent extras when readable; unknown remains -1. Do not interpret raw
-  9200 as a certified 92% without stock confirmation. No broad sysfs read policy.
+  Existing broadcasts retain their original cadence. While the wired-charging
+  lock screen is visible and awake, SystemUI requests a privileged sample at
+  five-second intervals (one outstanding request). System server caches for two
+  seconds and reads outside its health lock; detach, screen-off, AOD and full
+  battery stop UI polling. Dumpsys distinguishes last broadcast from live sample.
+  Raw OEM charger type and SOH remain diagnostic. The NX809J health property
+  accepts a HAL-supplied 1–100% result only; otherwise it is unavailable. Raw
+  9200 is not certified as 92%, and capacity retention is not OEM SOH.
+  No broad sysfs read policy or new charging writes.
 - A device-local system_ext Lineage AIDL v2 service replaces the discarded
   vendor package and declares org.lineageos.health. It advertises only the
   verified charger-only toggle/bypass, never exposes an invented fast-charge
@@ -66,6 +71,14 @@ This overlay is NX809J-only. Replace the existing NX809J local-manifest copy
 6. Validate real charging power at naturally lower battery levels during
    ordinary use, plus wireless charging and reverse charging; no forced limits.
    No runtime result has been claimed by these source-only changes.
+
+Run `battery/tests/runtime-audit.sh` on Android (root recommended for read-only
+sysfs access), redirect stdout to a report. The ten samples collect independent
+USB input estimates plus the live framework reading, charge control ownership,
+and HAL values. Run once with a stock charger at a naturally lower SOC, once
+near full, and once with a PC cable. Do not discharge or heat the phone solely
+for the test. Recovery: run `sh runtime-audit.sh recovery` via recovery ADB for
+raw capacity and Health service information (no partition or settings writes).
 
 Rollback: use the unchanged original NX809J manifest/branch, matching original
 recovery image and signed working build. No force push or production promotion.

@@ -25,6 +25,15 @@ final class Nx809jBatteryTelemetryTest {
         var denied = Nx809jBatteryTelemetry.sample(true, Integer.MIN_VALUE,
                 Integer.MIN_VALUE, 4495, 3_877_000, Integer.MIN_VALUE, Integer.MIN_VALUE);
         check(denied.usbUw == -1 && denied.sohRaw == -1 && denied.oemType == -1);
+        long packed = live.packedUsbSample();
+        check((int) (packed >>> 32) == 8_240_000 && (int) packed == 1_990_000);
+        check(bogus.packedUsbSample() == -1 && unplugged.packedUsbSample() == -1);
+        check(overflow.packedUsbSample() > 0);
+        check(Nx809jBatteryTelemetry.validHealthPercent(1));
+        check(Nx809jBatteryTelemetry.validHealthPercent(100));
+        check(!Nx809jBatteryTelemetry.validHealthPercent(9200));
+        check(!Nx809jBatteryTelemetry.validHealthPercent(0));
+        check(!Nx809jBatteryTelemetry.validHealthPercent(Long.MIN_VALUE));
         System.out.println("NX809J telemetry fixtures passed");
     }
 }

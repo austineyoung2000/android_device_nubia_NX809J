@@ -151,3 +151,11 @@ qcom-pon.ko
 pm8941-pwrkey.ko
 spi-msm-geni.ko
 zte_tpd.ko
+nubia_hw_version.ko
+zte_misc.ko
+zte_power_supply.ko
+qti-glink-adc.ko
+charger-ulog-glink.ko
+qti_battery_charger.ko
+qti_battery_debug.ko
+zte_charger_policy.ko

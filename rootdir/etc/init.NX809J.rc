@@ -54,22 +54,8 @@ on boot
     chmod 0664 /sys/class/leds/zte_vibrator/gain
     chmod 0664 /sys/class/leds/zte_vibrator/activate
 
-    # Battery charging control — let the LineageOS health HAL (runs as user
-    # system) write the qcom-battery charge enable/disable node, so
-    # Settings > Battery > Charging control can actually cap charging. The nodes
-    # are root-owned (-rw-r--r--) by default, so the HAL's write silently fails
-    # (the framework reports the limit set, but charging never stops) without
-    # this chown. The HAL is wired to battery_charging_enabled (charger-only stop,
-    # phone keeps running off the adapter = bypass) — see device.mk; charging_enabled
-    # (input suspend, drains on USB) is chowned too so it stays reachable for tests.
-    chown system system /sys/class/qcom-battery/charging_enabled
-    chmod 0664 /sys/class/qcom-battery/charging_enabled
-    # NOTE: the relabel of battery_charging_enabled to the plat type
-    # sysfs_batt_charge_control is NOT done here — this .rc installs to /odm and
-    # runs in vendor_init, which cannot relabel TO a plat type. It is done from the
-    # health HAL's system_ext .rc (init domain). See vendor.lineage.health-service.default.rc.
-    chown system system /sys/class/qcom-battery/battery_charging_enabled
-    chmod 0664 /sys/class/qcom-battery/battery_charging_enabled
+    # Charging-node ownership is configured solely by the system_ext NX809J
+    # health service rc. Leave charging_enabled (USB suspend) stock-owned.
 
     # Reverse wireless charging — the LineageOS PowerShare HAL (runs as user system)
     # writes /sys/class/qcom-battery/wireless_boost_en (1=on,0=off) for the "Battery
@@ -80,14 +66,8 @@ on boot
     # that this node lost (stayed root:root → HAL write EACCES → tile dead). See
     # vendor.lineage.powershare-service.default.rc + sysfs_wls_boost.te.
 
-    # Charging Control LIMIT mode (charge-threshold slider). The battery driver's
-    # start/stop threshold nodes are root-owned (-rw-r--r--); the lineage health HAL
-    # runs as system and writes limit.min->start, limit.max->stop. chown so its writes
-    # take. Wired via device.mk charging_control_limit_{start,stop}_path + supports_limit.
-    chown system system /sys/class/power_supply/battery/charge_control_start_threshold
-    chmod 0664 /sys/class/power_supply/battery/charge_control_start_threshold
-    chown system system /sys/class/power_supply/battery/charge_control_end_threshold
-    chmod 0664 /sys/class/power_supply/battery/charge_control_end_threshold
+    # The stock firmware ignores the generic charge threshold nodes.
+    # Do not chmod or write them; the NX809J HAL advertises TOGGLE/BYPASS only.
 
     # Magic Slider (gpio-keys_nubia, SW_PEN_INSERTED)
     # /dev/input/event1

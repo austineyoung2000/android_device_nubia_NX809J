@@ -4,7 +4,7 @@
 # LineageOS health HAL (charge limiter), re-homed odm -> system_ext so it can be
 # labeled by system-side policy and domain-transition into a real coredomain
 # (hal_lineage_health_default) under enforcing. See hal_lineage_health_default.te.
-/system_ext/bin/hw/vendor\.lineage\.health-service\.default    u:object_r:hal_lineage_health_default_exec:s0
+/system_ext/bin/hw/vendor\.lineage\.health-service\.nx809j    u:object_r:hal_lineage_health_default_exec:s0
 
 # Double-tap-to-wake bridge daemon, re-homed odm -> system_ext to run in a clean
 # coredomain under enforcing (it does netlink + uinput only). See dt2w_uewake.te.

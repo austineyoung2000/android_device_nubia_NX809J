@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+service vendor.lineage_health /system_ext/bin/hw/vendor.lineage.health-service.nx809j
+    class hal
+    user system
+    group system
+    disabled
+
+# Prepare only the verified charger-only toggle. No input-suspend, current,
+# voltage, temperature, PD or threshold writes. Never start before relabel.
+on boot
+    wait /sys/class/qcom-battery/battery_charging_enabled 5
+    restorecon /sys/class/qcom-battery/battery_charging_enabled
+    chown system system /sys/class/qcom-battery/battery_charging_enabled
+    chmod 0664 /sys/class/qcom-battery/battery_charging_enabled
+    start vendor.lineage_health

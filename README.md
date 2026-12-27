@@ -231,3 +231,8 @@ kernel hang; retain a known-good EDL/recovery path.
 Before release: compile the full target, boot and verify all four rates on both resolutions,
 Keep/Revert/expiry, process death, forced-density variations, user switch, restart, UDC and
 fingerprint. Do not merge upstream until device tests and Pixel regression checks pass.
+
+
+## Experimental NX809J battery parity
+
+Source-only opt-in branch: `experimental/nx809j-battery-parity`. See [battery parity implementation and validation](battery/README.md). The existing V5 pins and Pixel branches are unchanged; this experiment is not a validated release.

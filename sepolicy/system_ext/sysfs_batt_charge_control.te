@@ -26,3 +26,6 @@ type sysfs_batt_charge_control, fs_type, sysfs_type;
 # more-specific system_ext file_contexts entry), so the unused breadth is moot.
 allow init sysfs_batt_charge_control:file relabelto;
 allow init { sysfs_type -sysfs_devices_cs_etm }:file relabelfrom;
+
+# Init's system_ext rc relabels before setting owner/mode on this exact file.
+allow init sysfs_batt_charge_control:file setattr;

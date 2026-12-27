@@ -21,10 +21,9 @@ import android.util.Log;
  * stock ChargeSeparation app flips. NOT charging_enabled: that suspends the input path and
  * the phone drains while plugged.
  *
- * This class only publishes the EFFECTIVE state as persist.sys.rm.chargesep.active;
- * vendor_init (redmagic_hw_arm.rc) does the node write, the same shape as chargecool. The
- * Lineage health HAL shares the node and reads the prop so Settings > Battery > Charging
- * control can never re-enable the charger under us.
+ * This class publishes a volatile EFFECTIVE session state. The NX809J system_ext
+ * health service is the sole RR writer of the charge-enable node and combines
+ * the session state with the independent Lineage charge-limit request.
  *
  * Effective = (manual tile on OR ("during game mode" AND persist.sys.power_mode_perf=1))
  *             AND battery above the minimum level
@@ -44,8 +43,8 @@ final class ChargeSeparation {
     static final String PROP_SCREENOFF_MIN = "persist.sys.rm.chargesep.screenoff_min";
     /** Battery % at or below which separation is suspended so the phone still charges. */
     static final String PROP_MIN_LEVEL  = "persist.sys.rm.chargesep.min";
-    /** Effective state, consumed by redmagic_hw_arm.rc and the health HAL. */
-    static final String PROP_ACTIVE     = "persist.sys.rm.chargesep.active";
+    /** Effective state, consumed by the NX809J health HAL. Never restored across boot. */
+    static final String PROP_ACTIVE     = "sys.rm.chargesep.active";
 
     private static final String PROP_PERF = "persist.sys.power_mode_perf";
     /**
@@ -101,8 +100,9 @@ final class ChargeSeparation {
 
     static void start(Context ctx) {
         sCtx = ctx.getApplicationContext();
-        // The manual switch never survives a reboot; the persisted prop would otherwise hold
-        // the charger off from post-fs-data on a phone that may sit on the charger all day.
+        // The manual switch never survives a reboot; ignore the old persisted
+        // effective-state property and initialise the new volatile session state.
+        Prop.set(PROP_ACTIVE, "0");
         if (Prop.getBool(PROP_MANUAL, false)) {
             Prop.set(PROP_MANUAL, "0");
             Log.i(TAG, "chargesep: boot -> manual switch cleared");
@@ -140,6 +140,10 @@ final class ChargeSeparation {
                             sH.postDelayed(sReapply, grace);
                             Log.i(TAG, "chargesep: charger attached while active -> allow "
                                     + grace + " ms, then re-apply");
+                        } else if (was == 0 && plugged > 0) {
+                            // The stock driver may re-enable the battery on attach.
+                            // Wake the arbiter to reapply a still-active charge limit.
+                            Prop.set(PROP_REAPPLY, Long.toString(System.currentTimeMillis()));
                         }
                     }
                 } else if (Intent.ACTION_SCREEN_OFF.equals(a)) {
@@ -178,7 +182,7 @@ final class ChargeSeparation {
     static boolean isActive() { return sActive; }
 
     static int graceMs() {
-        return Math.max(0, Prop.getInt(PROP_GRACE_MS, DEFAULT_GRACE_MS));
+        return Math.max(0, Math.min(15000, Prop.getInt(PROP_GRACE_MS, DEFAULT_GRACE_MS)));
     }
 
     static int screenOffMinutes() {

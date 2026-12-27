@@ -243,28 +243,9 @@ BOARD_VENDOR_RAMDISK_KERNEL_MODULES_LOAD += \
 # panel_event_notifier (loaded just above) + kmparam (base list), so it must come
 # after the display block.
 
-# Recovery BATTERY fix (2026-07-12): the first-stage modules.load omits the whole
-# battery/charger power_supply chain (loaded in 2nd stage from vendor_dlkm). RECOVERY
-# has no 2nd stage, so /sys/class/power_supply is empty -> minui shows a FAKE/stuck
-# battery %. The battery data reaches Linux over pmic_glink -> qti_battery_charger
-# (glink to the charger PD); that glink transport (qti_pmic_glink + pdr_interface +
-# qcom_glink*/qcom_smd + rproc_qcom_common + qmi_helpers + panel_event_notifier) is
-# ALREADY loaded by the display block above (altmode-glink proves the pmic_glink link
-# is live in recovery), and every low-level dep (smem, qcom-scm, secure_buffer, gh_*,
-# minidump, qcom_dma_heaps, ...) is in the base list. So we only add the battery
-# modules themselves, deps-first: the three leaf providers (nubia_hw_version, zte_misc,
-# zte_power_supply — the power_supply class), then the glink-ADC + charger logger, then
-# qti_battery_charger (feeds "battery" psy from the charger PD) + its debug + the ZTE
-# charge policy. Result: /sys/class/power_supply/battery/capacity reads the true level.
-BOARD_VENDOR_RAMDISK_KERNEL_MODULES_LOAD += \
-#DISABLED-FIRSTSTAGE     nubia_hw_version.ko \
-#DISABLED-FIRSTSTAGE     zte_misc.ko \
-#DISABLED-FIRSTSTAGE     zte_power_supply.ko \
-#DISABLED-FIRSTSTAGE     qti-glink-adc.ko \
-#DISABLED-FIRSTSTAGE     charger-ulog-glink.ko \
-#DISABLED-FIRSTSTAGE     qti_battery_charger.ko \
-#DISABLED-FIRSTSTAGE     qti_battery_debug.ko \
-#DISABLED-FIRSTSTAGE     zte_charger_policy.ko
+# Recovery-only battery driver chain lives in recovery/modules.load.recovery,
+# copied by device.mk. Do not add these modules to normal first-stage init:
+# stock vendor_dlkm loads them during normal Android boot.
 
 TARGET_HAS_GENERIC_KERNEL_IMAGE_HEADERS := true
 

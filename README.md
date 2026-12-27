@@ -212,9 +212,9 @@ The shoulder-trigger merged-touch engine includes work from [RedMagic Trigger Br
 
 ## Experimental guarded screen resolution (NX809J only)
 
-Use the matching experimental local manifest from this branch; it pins Frameworks and Settings.
+Use the matching NX809J local manifest from `nx809j-rr17`; it pins the isolated Frameworks and Settings commits. Do not install this manifest in Pixel workspaces. The native resolution integration is promoted for NX809J testing, not claimed as a hardware-validated ROM release.
 The existing 11.5.6 donor, V5 eight binary pins, source projects, vendor and kernel revisions are
-unchanged. The experimental hybrid vendor builder additionally appends one validated canoe
+unchanged. The hybrid vendor builder additionally appends one validated canoe
 resolution entry to the exact pinned donor XML, verifies its separate receipt and all other
 filesystem entries, and leaves the original V5 contract intact.
 

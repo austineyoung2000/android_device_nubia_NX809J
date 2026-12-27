@@ -42,6 +42,6 @@
   <remove-project name="frameworks_base" path="frameworks/base" optional="true" />
   <remove-project name="austineyoung2000/frameworks_base" path="frameworks/base" optional="true" />
   <project name="austineyoung2000/frameworks_base" path="frameworks/base"
-           remote="github" revision="54d472578f845a328a11ee73d1d914fb7cdeeb66"
+           remote="github" revision="1ccc2ea62f995ebb0643117ffe88817e489c8f8f"
            upstream="refs/heads/experimental/nx809j-battery-parity" groups="pdk-cw-fs,pdk-fs,sysui-studio" />
 </manifest>

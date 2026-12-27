@@ -2,7 +2,7 @@
 
 Branch: `experimental/nx809j-battery-parity`. Device baseline `ab21fb1570ab124ac77f7d094f237aa89a75937a`;
 frameworks/base baseline `06d81008de76e55d50bc4a76416d384b45f7d0c1`,
-battery framework commit `54d472578f845a328a11ee73d1d914fb7cdeeb66`. Keep both manifest aliases identical.
+battery framework commit `1ccc2ea62f995ebb0643117ffe88817e489c8f8f`. Keep both manifest aliases identical.
 This overlay is NX809J-only. Replace the existing NX809J local-manifest copy
 (do not install a second overlay). Do not install this branch in a Pixel workspace.
 

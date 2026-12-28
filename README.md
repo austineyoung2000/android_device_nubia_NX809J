@@ -62,12 +62,12 @@ The previous display arrangement placed older SM8850 trees under SM8750 paths. T
 | Component | Source | Pinned revision |
 |---|---|---|
 | Device tree | [Austin's NX809J tree](https://github.com/austineyoung2000/android_device_nubia_NX809J/tree/nx809j-rr17) | `nx809j-rr17` |
-| Vendor tree | [Austin's NX809J vendor](https://github.com/austineyoung2000/android_vendor_nubia_NX809J/tree/nx809j-rr17) | `682291d720299b06a5ce335f7be814c97f2aad8b` |
+| Vendor tree | [Austin's NX809J vendor](https://github.com/austineyoung2000/android_vendor_nubia_NX809J/tree/nx809j-rr17) | `2e46a4632b31430f2763c354c982cdb55b56655e` |
 | Prebuilt kernel and UAPI | [IronShing NX809J kernel](https://github.com/IronShing/android_kernel_nubia_NX809J/tree/lineage-23) | `lineage-23` |
 | Display core | [RR-based SM8850 core](https://github.com/austineyoung2000/hardware_qcom-caf_sm8850_display_core/tree/rr-17.0-nx809j-zte-exp) | `cd41ca0ccf7e562901193bcd2adaadfa43fb8e50` |
 | Display HAL | [RR-based SM8850 HAL](https://github.com/austineyoung2000/hardware_qcom-caf_sm8850_display_hal/tree/rr-17.0-nx809j-zte-exp) | `5d4394810ea68c75cbe29b29f8f79b80f036e87a` |
 | Settings (NX809J refresh picker) | [RR-based Settings](https://github.com/austineyoung2000/packages_apps_Settings/tree/nx809j-rr17) | `379d714d2be631cdbdb755b85d2f83481559dcf5` |
-| Frameworks (NX809J telemetry V2) | [RR-based Frameworks](https://github.com/austineyoung2000/frameworks_base/tree/nx809j-rr17) | `24222b068971ceff59145a875d07dfa53c3006b8` |
+| Frameworks (NX809J telemetry V2 + stability ports) | [RR-based Frameworks](https://github.com/austineyoung2000/frameworks_base/tree/nx809j-rr17) | `d6de00483a5a18602f78e280f54e241f42527fda` |
 | Display interface | [LineageOS display-intf](https://github.com/LineageOS/android_vendor_qcom_opensource_display-intf) | `70a4f1221f36758cb22595470571fcee5b976561` |
 
 The display repositories are checked out at `hardware/qcom-caf/sm8850/display/{core,hal,intf}`. The NX809J-only Soong gate selects the compatibility path.
@@ -117,7 +117,7 @@ curl -fL \
 repo sync -c -j8 --fail-fast
 ```
 
-[`manifest/nx809j-rr17.xml`](manifest/nx809j-rr17.xml) is the RR local manifest. [`manifest/nx809j.xml`](manifest/nx809j.xml) is an identical compatibility alias. **Install only one**. These manifests manage the device, kernel, vendor, native display projects and the RR-based NX809J Settings branch. The Settings branch starts from the maintainer's RR test branch and adds a device-only feature-gated refresh-rate selector. The manifest pins the exact tested NX809J Frameworks telemetry commit; non-NX809J RR branches remain independent.
+[`manifest/nx809j-rr17.xml`](manifest/nx809j-rr17.xml) is the RR local manifest. [`manifest/nx809j.xml`](manifest/nx809j.xml) is an identical compatibility alias. **Install only one**. These manifests manage the device, kernel, vendor, native display projects and the RR-based NX809J Settings branch. The Settings branch starts from the maintainer's RR test branch and adds a device-only feature-gated refresh-rate selector. The manifest pins the NX809J Frameworks mainline with V2 telemetry and the audio DSP/call routing and EDL stability ports. The previous signed V3 build remains the runtime-tested rollback; these additional framework ports require a fresh build and on-device regression test. Non-NX809J RR branches remain independent.
 
 ### Update an existing RR display checkout
 

@@ -419,6 +419,12 @@ PRODUCT_PACKAGES += \
     fstab.qcom \
     init.NX809J.rc
 
+# Restore the stock Lights HAL's access to the single AW22xxx rgb node.
+# Ship this in system_ext: the V5/ODM V3 assembly keeps the donor ODM and
+# prebuilt hybrid vendor, so a source-only vendor/ODM init change is insufficient.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/rootdir/etc/init/nx809j-rgb-hal-permissions.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/nx809j-rgb-hal-permissions.rc
+
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/init.recovery.qcom.rc:$(TARGET_COPY_OUT_RECOVERY)/root/init.recovery.qcom.rc \
     $(LOCAL_PATH)/recovery/modules.load.recovery:$(TARGET_COPY_OUT_RECOVERY)/root/lib/modules/modules.load.recovery

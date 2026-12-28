@@ -85,9 +85,8 @@ No new sysfs permissions, direct root app, or hardware controls added. The
 ODM RC hash and vendor/display/framework pins remain unchanged.
 
 The separate Qualcomm Lights HAL failure targets the existing `rgb` attribute
-(root:root 0644), whereas the HAL runs as system:system. Do not chmod it or
-activate a competing writer without checking stock ownership and interaction
-with RedMagicControl; this candidate targets the built-in app only.
+(root:root 0644), whereas the HAL runs as system:system. This candidate targets
+the built-in app only; see candidate 4 for the separate stock ownership fix.
 
 After a full Android policy build, signed experimental update and boot:
 verify the seven keys carry the new type (`getprop -Z KEY`), with SELinux
@@ -96,6 +95,43 @@ verify the fan rail transitions appropriately, including all effects off and
 auto fan transitions, and confirm V3 charging/cooling remain working. The
 original actions deliberately raise the shared rail; idle power must be tested
 before merging. Static tests do not prove a policy build or device fix.
+
+## Candidate 4: stock Lights HAL DAC ownership
+
+The follow-up log shows the `rgb` attribute is present at root:root 0644,
+whereas the vendor Lights HAL runs as system:system (PID 1822 during the
+audit). The open failures are consistent with DAC write denial, not a
+missing sysfs endpoint. The stock-derived vendor repository's
+`proprietary/vendor/etc/init/hw/init.vendor.rc` has an explicit
+post-fs-data chown to system:system and chmod 0666 for this exact node.
+Its shipped source policy maps the device node to `sysfs_multicolor_led`,
+grants the `hal_light` attribute read/write/open on that type, and includes
+`hal_light_default` in that attribute. No matching ownership setup exists
+in RR's `rootdir/etc/init.NX809J.rc`: it sets up effect/cfg only.
+These are source comparisons; the exact locally reconstructed 11.5.9
+stock image and a live syscall errno trace are not available here.
+
+Restore only the `rgb` attribute's system:system ownership and 0664 mode,
+matching the existing RR effect/cfg mode (no world write, narrower than
+the stock-derived 0666). Add a system_ext init fragment, running in the
+init domain at post-fs-data and retrying once at boot. It only changes DAC
+metadata; no LED values are written, no fan or pump is enabled, and no
+SELinux rule, HAL binary, vendor image, ODM V3 RC or framework pin changes.
+Placing it in the rebuilt system_ext makes it survive the hybrid V5/ODM V3
+packaging strategy. Verify the fragment in the signed target-files and
+final packed system_ext before flashing. Static guardrail tests are not
+a full Android build or live permission test.
+
+The permission candidate is deliberately a separate commit from the RGB
+property bridge, so it can be dropped independently if enabling the stock
+Lights HAL competes with RedMagicControl. Before merging, test normal light
+events (screen lock/unlock and notifications) with the original lighting
+app enabled/disabled, check for new HAL failures and unintended black/white
+overwrites of the selected logo/shoulder/fan effects, DND behavior and idle
+power. The observed HAL requests were black/white, not the selected green
+zone commands. If arbitration fails, do not compensate by granting wider
+permissions or forcing raw writes; retain the previous candidate while
+investigating stock light IDs and driver semantics.
 
 ## Source-only branch selection
 
@@ -148,8 +184,8 @@ lseek, and no loss of normal performance features during an extended soak.
 
 ## Remaining audit queue (not patched)
 
-- Qualcomm Lights HAL RGB: separate root-owned `rgb` attribute; compare stock
-  ownership and arbitration before permitting an additional writer.
+- Qualcomm Lights HAL RGB: DAC candidate prepared; physical ownership and
+  arbitration with RedMagicControl require device validation.
 - Audio: long hotword AudioIn wakelock and periodic software music model
   restarts; distinguish intended Now Playing behavior from duplication.
 - DMA-BUF: 61 missing BPF iterator access messages; compare kernel config and

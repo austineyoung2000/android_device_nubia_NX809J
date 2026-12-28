@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# NX809J stock-derived init.vendor.rc gives the AW22xxx rgb attribute to
+# system:system. The RR hardware-init port only configures effect and cfg.
+# Restore only the missing DAC owner/mode for the stock system-UID Lights HAL.
+# Keep the same 0664 mode used by RR for effect/cfg rather than stock's 0666.
+# The vendor SELinux policy already permits the HAL to access this label.
+# Do not write LED data, enable the fan rail, or change other nodes.
+on post-fs-data
+    chown system system /sys/class/leds/aw22xxx_led/rgb
+    chmod 0664 /sys/class/leds/aw22xxx_led/rgb
+
+# Retry once at boot in case the LED class device appeared after post-fs-data.
+on boot
+    chown system system /sys/class/leds/aw22xxx_led/rgb
+    chmod 0664 /sys/class/leds/aw22xxx_led/rgb

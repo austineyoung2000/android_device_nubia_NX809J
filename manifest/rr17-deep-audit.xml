@@ -36,6 +36,6 @@
   <remove-project name="frameworks_base" path="frameworks/base" optional="true" />
   <remove-project name="austineyoung2000/frameworks_base" path="frameworks/base" optional="true" />
   <project name="austineyoung2000/frameworks_base" path="frameworks/base"
-           remote="github" revision="b304493bbfa00d59bf767f92ece99f8c1f7608e5"
+           remote="github" revision="e09844952225001df7891985f57528280722ebce"
            upstream="refs/heads/rr17-deep-audit" groups="pdk-cw-fs,pdk-fs,sysui-studio" />
 </manifest>

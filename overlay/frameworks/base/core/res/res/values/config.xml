@@ -186,4 +186,7 @@
 
     <!-- 11.5.9 donor effect_id is absent: use RR timed fallback for observed effects. -->
     <bool name="config_nx809jTimedHaptics">true</bool>
+
+    <!-- Canoe stock audio configs provide a low-power Qualcomm ACD music model. -->
+    <bool name="config_backgroundMusicRecognitionUsesQcAcd">true</bool>
 </resources>

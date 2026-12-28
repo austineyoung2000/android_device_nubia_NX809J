@@ -133,10 +133,70 @@ zone commands. If arbitration fails, do not compensate by granting wider
 permissions or forcing raw writes; retain the previous candidate while
 investigating stock light IDs and driver semantics.
 
+## Candidate 5: DSP-first Now Playing and safe fallback
+
+The Dec 28 audit contains 25 software music triggers, each almost exactly
+30 seconds apart (roughly 12 minutes). The 25 corresponding QTI HOTWORD_RECORD
+sessions each lasted a median of 8.03 seconds before standby/shutdown. Android
+System Intelligence owns these short captures; its unload/reload and duplicate
+stats messages are model lifecycle activity, not service process crashes.
+The audio HAL and audioserver retained their PIDs and there is no observed
+audio-server death in this sample.
+
+There is a **separate** AudioIn wakelock attributed to the Google Assistant
+isolated process (UID 99006), held 13 minutes 21 seconds at the final snapshot.
+This is not the shorter Now Playing recording. Do not force-release that
+wakelock, disable voice activation, or change AudioFlinger routing without
+evidence of a genuine leak versus the user's active assistant settings.
+
+The NX809J overlay did not enable `config_backgroundMusicRecognitionUsesQcAcd`
+(default false). All nine stock-derived Canoe PAL resource-manager variants
+declare ACD enabled, the exact QC ACD vendor UUID
+`4e93281b-296e-4d73-9833-2710c3c7c1db`, and `music.eai` with context
+`0x08001336`; the vendor source includes the model. The audit confirms a
+registered AIDL sound-trigger service, but does not establish that ACD works
+on the actual hybrid 11.5.9 vendor and current DSP firmware. It is an
+experimental opt-in to RR's existing Qualcomm detector, not a new DSP blob.
+
+The framework policy is gated on the explicit ACD overlay and NX809J/canoe
+identity. On this device, the existing Now Playing setting and battery-saver
+gate remain in force; the native detector is requested only with a started
+music recognition. If the DSP is unavailable, retain screen-on timer fallback
+but cap its frequency at one scan per 60 seconds (or a longer configured
+interval), and suspend blind polling when noninteractive. Re-arm on screen-on,
+and re-check the gate at dispatch and forced recognition. Stop retrying the
+detector for the rest of the boot after the first observed active HAL death,
+instead of the normal three-death limit. DSP event-driven detection may still
+work with screen off; if it fails, software-only screen-off Now Playing is
+deliberately unavailable. Other devices, ordinary audio and non-music
+sound-trigger models retain their existing behavior.
+
+No vendor audio, calibration, routing, kernel, firmware, V5 binaries, or
+charging changes. In particular, the audit's CFCM.so.1 and SAPlusCmnModule.so.1
+early path-probe ENOENT messages are followed by successful opens in
+`/vendor/dsp/adsp`, so do not add duplicate DSP libraries or path shims.
+ACDB calibration and a single EC-reference error need stock comparison;
+do not edit calibration based only on this capture.
+
+The exact pure-Java helper passed 48 host assertions. Android tests included:
+`atest FrameworksVoiceInteractionTests:Nx809jMusicPolicyTest`.
+A full Android build and a signed experimental boot are still required.
+
+Acceptance: verify the stock ACD model exists on-device, confirm
+`QcMusicDetector: Listening for music on the DSP` and genuine music events,
+observe 10 minutes of quiet screen-on/off idle without the old periodic
+HOTWORD_RECORD starts, and test recognition with external music. Check
+Now Playing off, battery saver, Assistant voice activation/typing, calls,
+Bluetooth, speakers, mic recording and audio HAL PID stability. If the
+detector fails, verify the bounded screen-on-only fallback and no HAL crash
+loop. Separately measure the Assistant-attributed wake lock (with Assistant
+settings noted) before deciding on further changes. Do not treat a lack of
+error messages alone as proof of lower battery consumption.
+
 ## Source-only branch selection
 
 `manifest/rr17-deep-audit.xml` selects experimental device and vendor
-plus the pinned experimental framework haptics commit, retaining the existing
+plus the pinned experimental framework haptics and DSP commits, retaining the existing
 kernel, Settings and native V5 pins.
 The unchanged standard manifest aliases still select mainline. Only install
 one manifest, and **do not run the mainline V3 helper** on this experimental
@@ -186,8 +246,8 @@ lseek, and no loss of normal performance features during an extended soak.
 
 - Qualcomm Lights HAL RGB: DAC candidate prepared; physical ownership and
   arbitration with RedMagicControl require device validation.
-- Audio: long hotword AudioIn wakelock and periodic software music model
-  restarts; distinguish intended Now Playing behavior from duplication.
+- Audio: DSP-first candidate prepared. Investigate the separate Assistant
+  AudioIn wakelock and calibration/echo-reference warnings with stock evidence.
 - DMA-BUF: 61 missing BPF iterator access messages; compare kernel config and
   loaded BPF programs before changing accounting.
 - Display: 10 repeated post-blend dither errors; preserve V5 mode/size and

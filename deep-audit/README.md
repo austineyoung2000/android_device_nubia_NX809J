@@ -313,3 +313,60 @@ system/bpf loader additionally gates dmabufIter on the
 load_dmabuf_iterator feature flag, so an absent pin alone is not proof
 that the kernel lacks the target. No BPF, graphics or kernel patch in
 this cooling candidate.
+
+
+## Candidate 7: exact micropump policy isolation (11.5.9 vendor)
+
+The 2026-12-28 post-flash test recorded six failed vendor_init open/write
+attempts on `/proc/driver/micropump/{enable,freq,speed}`; manual control
+properties and all six fan levels were working. A subsequent live enforcing
+policy dump confirmed root vendor_init, all three exact genfs labels in the
+11.5.9 vendor CIL, and a newline-only ODM policy. The old
+`proc_ztelcd_set` type is also shared by unrelated LCD/HBM/HDR/FPS controls.
+The deployed vendor CIL SHA256 is
+`b16d53fdadbff75b68c993702fa5c1d8b22f95cab28b89d4cb9696bf2166d5c9`,
+not the older vendor tree reference CIL. Do not grant vendor_init write
+access to that entire old type.
+
+`pump_policy.py` changes only the three exact pump genfs labels to
+`vendor_proc_nx809j_micropump`. It duplicates their existing stock
+attribute membership and seven explicit access rules, keeping all LCD
+labels/rules intact, and adds just vendor_init file getattr/open/write
+on the pump type. The other pump entries, generic proc, fan sysfs,
+stock app permissions, charging policy and ODM V3 actions stay untouched.
+The existing pump drive values and manual/charge-cooling arbitration are
+not changed. No root service, module, permissive domain, or new setting.
+
+The actual signed OTA uses a prebuilt 11.5.9 vendor, so compile-time source
+policy alone is insufficient. `repack_pump_vendor.py` is the offline
+packaging entry point **after** the verified QAPE and display ABI vendor
+stages and after ODM V3 has been applied. It requires the original exact
+stock vendor, byte-identical/pinned vendor CIL from the source image,
+the source image hash, and the final packed split-policy directories.
+It refuses precompiled vendor/ODM policy, changed labels, extra stock
+rules and references in other split-policy components. It compiles both
+the original and candidate split policies using the Android init policy
+version and arguments; libsepol must confirm the vendor_init denial in the
+baseline, the exact narrow new access, and unchanged existing LCD, fan,
+generic proc and stock pump access for seven relevant domains. If the
+baseline passes strict neverallow checks, the candidate must pass them too;
+otherwise the baseline failure is explicitly recorded, not certified.
+It then reconstructs a separate vendor image, verifies every entry and
+metadata, retains all eight V5 binaries including the current ABI candidate,
+and rechecks ODM RC hash and both input images. The output receipt is
+required before OTA signing. The builder must additionally validate the
+packed image against this receipt and the previous V5/QAPE receipts.
+
+Run host regression tests with:
+
+```bash
+python3 -m unittest discover -s device/nubia/NX809J/deep-audit/tests -p 'test_pump_policy.py' -v
+```
+
+The exact live CIL excerpt passed the transformation audit; the complete
+final split-policy compilation and physical pump verification are required
+on the actual build. Keep SELinux enforcing. After flash, verify all three
+new labels, compare manual Off/On and charging automatic cooling readbacks,
+check fan levels 0..5, fast charging, and V5 display profiles/refresh rate.
+Keep the previous signed experimental OTA as rollback. No OTA or runtime
+success is claimed merely by this commit.

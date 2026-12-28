@@ -34,6 +34,28 @@ final class Nx809jBatteryTelemetryTest {
         check(!Nx809jBatteryTelemetry.validHealthPercent(9200));
         check(!Nx809jBatteryTelemetry.validHealthPercent(0));
         check(!Nx809jBatteryTelemetry.validHealthPercent(Long.MIN_VALUE));
+        // Regression sample: cached HAL discharge/idle/weak-current readings
+        // cannot make high-voltage 0–3 mA input credible.
+        for (int cachedUa : new int[] {-601_000, 0, 74_000, -1}) {
+            var suspect = Nx809jBatteryTelemetry.sample(true, 16_704_000, 3000,
+                    3916, cachedUa, 7, 9200, 1000, 1200);
+            check(suspect.usbUw == -1 && suspect.usbUv == -1
+                    && suspect.usbUa == -1 && suspect.packedUsbSample() == -1);
+            String diagnostic = suspect.describe(1500);
+            check(diagnostic.contains("rawUsbUv=16704000")
+                    && diagnostic.contains("rawUsbUa=3000")
+                    && diagnostic.contains("usbReason=HIGH_VOLTAGE_LOW_CURRENT")
+                    && diagnostic.contains("halAgeMs=500")
+                    && diagnostic.contains("sampleAgeMs=300"));
+        }
+        check(Nx809jBatteryTelemetry.sample(true, 16_000_000, 3000,
+                3916, 0, 7, 9200).usbUw == -1);
+        check(Nx809jBatteryTelemetry.sample(true, 16_704_000, 3001,
+                3916, 0, 7, 9200).usbUw == 50_128L);
+        check(Nx809jBatteryTelemetry.sample(true, 4_497_000, 1_037_000,
+                3916, 0, 7, 9200).usbUw == 4_663_389L);
+        check(Nx809jBatteryTelemetry.sample(true, 4_500_000, 3000,
+                3916, 0, 7, 9200).usbUw == 13_500L);
         System.out.println("NX809J telemetry fixtures passed");
     }
 }

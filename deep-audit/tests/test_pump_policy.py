@@ -1,4 +1,5 @@
 import sys
+import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -78,6 +79,17 @@ class PumpPolicyTest(unittest.TestCase):
         for bad in (p.OLD,p.NEW,"/driver/micropump/enable"):
             with self.assertRaises(ValueError):
                 p.check_other_policy({"unexpected":bad.encode()})
+
+    def test_android_host_library_is_mandatory(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            compiler=root/"bin/secilc"
+            compiler.parent.mkdir();compiler.write_bytes(b"fixture")
+            with self.assertRaises(ValueError):
+                v.android_host_library(compiler)
+            library=root/"lib64/libsepol.so"
+            library.parent.mkdir();library.write_bytes(b"fixture")
+            self.assertEqual(v.android_host_library(compiler),library)
 
     def test_av_guard(self):
         bits={"getattr":1,"open":2,"write":4}

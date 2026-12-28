@@ -53,9 +53,22 @@ class Decision(C.Structure):
                 ("allowed", "decided", "auditallow", "auditdeny", "seqno")]
 
 
-def access_vectors(policy, include_pump):
-    """Read-only libsepol userspace AV calculation; no on-device policy mutation."""
-    lib = C.CDLL("libsepol.so.2")
+def android_host_library(secilc):
+    # The Android compiler can emit newer Android-specific AVTAB/xperm
+    # flavors not understood by the distribution's libsepol. Never silently
+    # fall back to the system library.
+    compiler = Path(secilc).absolute()
+    library = compiler.parent.parent/"lib64/libsepol.so"
+    p.require(compiler.is_file() and library.is_file(),
+              "Missing Android host libsepol.so: build the host library from this RR checkout")
+    return library
+
+
+def access_vectors(policy, include_pump, library):
+    """Read-only Android host libsepol AV calculation; no device mutation."""
+    p.require(Path(library).is_absolute() and Path(library).is_file(),
+              "An explicit absolute libsepol path is required")
+    lib = C.CDLL(os.fspath(library))
     libc = C.CDLL(None)
     libc.fopen.argtypes, libc.fopen.restype = [C.c_char_p, C.c_char_p], C.c_void_p
     libc.fclose.argtypes, libc.fclose.restype = [C.c_void_p], C.c_int
@@ -119,6 +132,9 @@ def compile_and_verify(secilc, files, original, patched, work):
     # Same -N invocation as Android init for the split stock/vendor policy.
     # It does not enable permissive mode. Try complete neverallow checks too
     # if the already-running stock/RR combination can pass them.
+    library = android_host_library(secilc)
+    library_hash = p.sha(library.read_bytes())
+    print("Compiling and checking policy using Android host libsepol:", library, flush=True)
     outputs = []
     for name, replacement in (("baseline", original), ("candidate", patched)):
         out = work/(name+".policy")
@@ -128,8 +144,10 @@ def compile_and_verify(secilc, files, original, patched, work):
         subprocess.run(cmd+["-N"]+use, check=True)
         p.require(out.is_file() and out.stat().st_size > 0, "Missing compiled policy")
         outputs.append(out)
-    before,bits = access_vectors(outputs[0], False)
-    after,after_bits = access_vectors(outputs[1], True)
+    before,bits = access_vectors(outputs[0], False, library)
+    after,after_bits = access_vectors(outputs[1], True, library)
+    p.require(p.sha(library.read_bytes()) == library_hash,
+              "Android host libsepol changed during verification")
     p.require(bits == after_bits, "File permission bit layout changed")
     checks = verify_access(before,after,bits)
     strict_out = work/"strict-baseline.policy"
@@ -146,4 +164,6 @@ def compile_and_verify(secilc, files, original, patched, work):
         checks["strict_baseline_diagnostics_tail"] = strict.stderr.decode(
             "utf-8", errors="replace")[-4000:]
     checks["runtime_split_compile"] = True
+    checks["av_library"] = "android-host-libsepol"
+    checks["av_library_sha256"] = library_hash
     return checks

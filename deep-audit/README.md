@@ -370,3 +370,17 @@ new labels, compare manual Off/On and charging automatic cooling readbacks,
 check fan levels 0..5, fast charging, and V5 display profiles/refresh rate.
 Keep the previous signed experimental OTA as rollback. No OTA or runtime
 success is claimed merely by this commit.
+
+
+### Host tool correction
+
+The first full pump build compiled and correctly packaged the QAPE, display ABI
+and ODM V3 intermediates, but Linux Mint's distribution libsepol rejected the
+Android compiler's baseline binary policy (invalid AVTAB). This is a host
+verification compatibility failure, not a device policy compilation failure.
+The verifier now requires the Android host libsepol.so from the same RR source
+checkout, records its hash, and uses it for both original and candidate AV
+queries. No policy transform or access checks are weakened. Build only
+`out/host/linux-x86/lib64/libsepol.so` if missing, then resume packaging the
+previous completed staging kit with its matching target-files. This correction
+changes packaging/test documentation only, not any Android-built component.

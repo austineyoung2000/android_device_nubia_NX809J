@@ -1,6 +1,6 @@
-# NX809J experimental battery telemetry v2 (source only)
+# NX809J experimental battery telemetry v2 + charging ownership v3 (source and packaging)
 
-Branch: `experimental/nx809j-battery-telemetry-v2`. Device baseline `ab21fb1570ab124ac77f7d094f237aa89a75937a`;
+Branch: `experimental/nx809j-charging-ownership-v3`. Device baseline `ab21fb1570ab124ac77f7d094f237aa89a75937a`;
 frameworks/base baseline `06d81008de76e55d50bc4a76416d384b45f7d0c1`,
 battery framework commit `24222b068971ceff59145a875d07dfa53c3006b8`. Keep both manifest aliases identical.
 This overlay is NX809J-only. Replace the existing NX809J local-manifest copy
@@ -54,6 +54,35 @@ This overlay is NX809J-only. Replace the existing NX809J local-manifest copy
 - Verify V5 vendor, core, HAL, interface, Settings and kernel revisions remain
   identical to the baseline manifest. The only changed project selections are
   the NX809J device branch and framework pin.
+
+## V3 ownership-only packaging correction
+- Based on device V2 commit `117d2566d9e883c3ef08e896980e039fe7f55041`; retain
+  the exact V2 framework commit. No Android runtime source changes.
+- The 120-sample 43–44% trace with the original charger/cable recorded eight
+  reported USB voltage collapses (average 11.57 s apart), a full uncommanded
+  PD partner detach/re-attach and an ADSP charger identification fault.
+  Both hardware charging-enable nodes stayed at 1; the RR service reported
+  no limit, bypass, owned hold or grace. This does not establish the initiating fault.
+- The on-device ODM still had the legacy persistent charge-separation writer.
+  `battery/tools/repack_charge_odm.py` verifies the pinned donor ODM/RC, requires
+  the exact previously reviewed source RC, and removes only the four old
+  direct write triggers. Verify all file bytes and metadata except that one
+  replacement (allow only documented symlink permission normalization).
+  This does not alter stock PD/PPS, power limits, thermal policy, ADSP, boot,
+  kernel, DLKM, vendor, V5, original RedMagicControl or Settings.
+- The signed UPDATE packager must verify the source RC matches target-files,
+  the rebuilt ODM metadata receipt, and final signed payload hashes.
+  When repackaging an existing V2 build, first verify the old signed V2
+  payload against every original partition, then replace only ODM.
+- `battery/tools/audit_vendor_charging.py`: compare pinned stock 11.5.9,
+  hybrid 11.5.9 and available 11.5.6 vendor contents and charging-related
+  properties; hash available local firmware references. No flashing.
+- `battery/tools/runtime_firmware_audit.sh`: read-only active slot DSP,
+  modem, boot, vendor_boot and DTBO hashes. Compare to exact stock firmware
+  references, not just vendor build fingerprints.
+- No confirmed physical fix yet. Do not force a higher charging voltage/current
+  or change the stock fast-charger feature property based on these diagnostics.
+  Avoid repeatedly provoking the unstable high-power mode.
 
 ## V2 regression scope
 - Based on the exact pre-native-Toolbox device commit `61ccc10431dbe0b0e55485f6edb0bfd3845eec3d`.

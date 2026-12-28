@@ -6,7 +6,8 @@
   Install ONE copy as .repo/local_manifests/zz-nx809j-rr17.xml.
   manifest/nx809j.xml and manifest/nx809j-rr17.xml are identical aliases.
   Base: ResurrectedRemixOS/manifest, branch rr-17.0.
-  NX809J-only guarded resolution Frameworks and Settings pins; SM8750 projects unchanged.
+  NX809J charging ownership V3 baseline (V2 telemetry retained). 11.5.9 V5 UPDATE packaging required.
+  Never install in a Pixel workspace; no upstream RR branch changes.
   The RR-based NX809J Settings branch supplies the device-only refresh-rate picker.
   Core, HAL, interface and vendor are pinned to the validated V5 contract.
   Select the exact version-specific hybrid using the NX809J dual-vendor helper.
@@ -36,11 +37,11 @@
   <remove-project name="austineyoung2000/packages_apps_Settings" path="packages/apps/Settings" optional="true" />
   <project name="austineyoung2000/packages_apps_Settings" path="packages/apps/Settings"
            remote="github" revision="379d714d2be631cdbdb755b85d2f83481559dcf5"
-           upstream="refs/heads/experimental/nx809j-guarded-resolution" groups="pdk-fs,pdk-cw-tvc,sysui-studio" />
+           upstream="refs/heads/nx809j-rr17" groups="pdk-fs,pdk-cw-tvc,sysui-studio" />
   <!-- This overlay is solely for NX809J; never install in Pixel workspaces. -->
   <remove-project name="frameworks_base" path="frameworks/base" optional="true" />
   <remove-project name="austineyoung2000/frameworks_base" path="frameworks/base" optional="true" />
   <project name="austineyoung2000/frameworks_base" path="frameworks/base"
-           remote="github" revision="06d81008de76e55d50bc4a76416d384b45f7d0c1"
-           upstream="refs/heads/experimental/nx809j-guarded-resolution" groups="pdk-cw-fs,pdk-fs,sysui-studio" />
+           remote="github" revision="24222b068971ceff59145a875d07dfa53c3006b8"
+           upstream="refs/heads/nx809j-rr17" groups="pdk-cw-fs,pdk-fs,sysui-studio" />
 </manifest>

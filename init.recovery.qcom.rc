@@ -24,6 +24,8 @@ on init
     # event nodes); do not block recovery indefinitely if hardware is absent.
     wait /sys/bus/platform/devices/synaptics_tcm.0/driver 5
     wait /dev/input/event3 3
+    # Bounded wait for the battery supply before recovery health starts.
+    wait /sys/class/power_supply/battery/capacity 5
 
 on fs
     wait /dev/block/platform/soc/${ro.boot.bootdevice}
@@ -47,7 +49,6 @@ on property:ro.boot.usbcontroller=*
 on boot
     # Enable ADB
     setprop sys.usb.ffs.ready 1
-    start health-hal-2-1
     # Start TEE daemon early - keymint depends on it
     start vendor.qseecomd
 
@@ -92,10 +93,4 @@ service vendor.weaver /vendor/bin/hw/android.hardware.weaver-service-spu-qti
     disabled
     seclabel u:r:recovery:s0
 
-# Health HAL
-service health-hal-2-1 /vendor/bin/hw/android.hardware.health-service.qti
-    class hal
-    user system
-    group system
-    disabled
-    seclabel u:r:recovery:s0
+# Health is supplied by android.hardware.health-service.example_recovery.

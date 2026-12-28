@@ -49,3 +49,6 @@ allow hal_lineage_health_default sysfs_type:dir search;
 # "Charge separation" (RedMagic Control tile): the HAL reads persist.sys.rm.chargesep.active
 # so a framework enable request cannot undo the user's hold (ChargingControl.cpp).
 get_prop(hal_lineage_health_default, rm_ctrl_prop)
+# HAL-owned volatile state; no other RR writer may change it.
+system_internal_prop(nx809j_charge_control_prop)
+set_prop(hal_lineage_health_default, nx809j_charge_control_prop)

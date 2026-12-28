@@ -659,49 +659,18 @@ PRODUCT_PACKAGES += \
 # AOSP mechanism regardless.
 PRODUCT_CHECK_PREBUILT_MAX_PAGE_SIZE := false
 
-# Battery charging control -> Settings > Battery > Charging control.
-# The stock vendor charger holds the battery at 100%. Wire the LineageOS health
-# HAL's Toggle provider to the qcom-battery charge enable/disable node so the user
-# can cap the charge level from Settings. The framework shows the toggle whenever
-# the vendor.lineage.health IChargingControl service is declared (no extra gate).
-#
-# The HAL is built to ODM (it is patched device_specific in
-# hardware/lineage/interfaces/health/aidl/default — vendor:true -> device_specific
-# plus its .rc exec path /vendor -> /odm) because we ride the STOCK /vendor
-# partition and never flash a built vendor.img; odm is the partition we ship.
+# NX809J-only charge controller. The existing vendor package is discarded when
+# the stock vendor image is retained. Install a local system_ext AIDL service;
+# only it writes battery_charging_enabled, never USB suspend or charger tuning.
 PRODUCT_PACKAGES += \
-    vendor.lineage.health-service.default
+    vendor.lineage.health-service.nx809j
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/permissions/nx809j-lineage-health.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/nx809j-lineage-health.xml
 
-# Node choice (2026-09-20, XDA #189 "charge separation"): the qcom-battery class has
-# TWO switches and they do different things:
-#   charging_enabled=0         suspends the USB INPUT path -> phone runs on the battery
-#                              and DISCHARGES while plugged (status DISCHARGING).
-#   battery_charging_enabled=0 keeps the input path up and only stops the battery
-#                              charger -> the phone runs off the adapter, battery current
-#                              4 A -> 0 A within 15 s, level holds, status stays CHARGING.
-#                              This is what the stock ChargeSeparation app flips
-#                              (services.jar ZteBatteryService$SettingsObserver).
-# The HAL advertises BYPASS (Android.bp default) and the framework's Toggle ccprovider
-# trusts that (margin 1 %, no battery-level polling), so it MUST be wired to the node
-# that really bypasses. With charging_enabled it cycled 79<->80 % draining on USB; with
-# battery_charging_enabled a limit is a true hold. The same node is the "Charge
-# separation" tile in RedMagic Control (persist.sys.rm.chargesep.active -> redmagic_hw_arm.rc);
-# the HAL honours that prop so the two never fight (see ChargingControl.cpp).
-$(call soong_config_set,lineage_health,charging_control_charging_path,/sys/class/qcom-battery/battery_charging_enabled)
-$(call soong_config_set,lineage_health,charging_control_charging_enabled,1)
-$(call soong_config_set,lineage_health,charging_control_charging_disabled,0)
-# Charge-limit % slider + enforcement. IMPORTANT: this device's charger FIRMWARE
-# IGNORES the kernel charge_control_{start,end}_threshold nodes (writable but cosmetic
-# — verified: battery 95%, end_threshold=70, even charge_control_en=1, still CHARGING).
-# So the HAL's threshold-based LIMIT mode does NOT work here. The only mechanism that
-# actually stops charging is the enable TOGGLE above. Therefore: advertise TOGGLE only
-# (supports_toggle). The framework's Toggle ccprovider handles MODE_LIMIT by toggling the
-# node at the target % (Toggle.onBatteryChanged -> setChargingEnabled). The % slider still
-# appears because allowFineGrainedSettings() needs TOGGLE *or* LIMIT.
-# (supports_limit + threshold paths were tried and DROPPED: Limit ccprovider has priority
-# over Toggle but only writes the firmware-ignored thresholds -> slider showed but limit
-# never enforced.)
-$(call soong_config_set_bool,lineage_health,charging_control_supports_toggle,true)
+# Recovery has no stock vendor health service available reliably. Use the
+# recovery-only AOSP AIDL health service backed by the stock kernel modules.
+PRODUCT_PACKAGES += \
+    android.hardware.health-service.example_recovery
 
 # Reverse wireless charging (Qi TX from the back) -> Quick Settings "Battery share"
 # (powershare) tile. The tile (PowerShareTile) and the vendor.lineage.powershare

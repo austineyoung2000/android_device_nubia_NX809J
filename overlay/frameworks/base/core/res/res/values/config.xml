@@ -183,4 +183,7 @@
     </string-array>
     <!-- NX809J-only guarded resolution experiment. -->
     <bool name="config_nx809jGuardedResolution">true</bool>
+
+    <!-- 11.5.9 donor effect_id is absent: use RR timed fallback for observed effects. -->
+    <bool name="config_nx809jTimedHaptics">true</bool>
 </resources>

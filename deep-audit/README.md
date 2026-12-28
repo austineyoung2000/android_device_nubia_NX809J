@@ -27,10 +27,45 @@ guarded resolution XML, the original partition extent and UUID, and the
 untouched input hashes. It writes a new image and receipt, never overwrites
 an existing image, and never flashes, signs or changes a device.
 
+## Candidate 2: predefined haptics compatibility
+
+The Dec 28 audit recorded 103 failed predefined vibrator requests:
+95 CLICK (0), 7 TICK (2), and 1 HEAVY_CLICK (5). The QTI vibrator HAL
+reported ENOENT opening `/sys/class/leds/zte_vibrator/effect_id` and returned
+EX_SERVICE_SPECIFIC. This is distinct from the working charging stack.
+The existing trigger map uses plain timed pulses instead of predefined effects.
+
+The framework candidate (one commit atop NX809J's framework mainline)
+removes only these three IDs from the donor HAL's known supported-effect list
+and returns unsupported for direct calls with those IDs. Its device overlay
+defaults off in Frameworks and is enabled only here, additionally gated on
+Build.DEVICE NX809J/canoe. Both legacy and modern HAL paths use the existing
+Android fallback behavior, **only when the caller permits it**. No new pulse
+patterns, forced vibrations, sysfs writes, HAL blob edits, kernel changes,
+or other vibrator capability changes. If the HAL reported unknown effect
+support, retain that status. Disable the opt-in if a future driver restores
+the actual predefined-effect interface.
+
+The helper passed a 70-assertion Java host fixture using API stubs.
+Android regression tests are included; run in a complete RR build tree:
+
+```bash
+atest FrameworksVibratorServicesTests:Nx809jHapticsCompatTest
+atest FrameworksVibratorServicesTests:PrebakedFallbackAdapterTest
+```
+
+The real Android build and a device boot are still required. After boot,
+exercise ordinary keyboard/UI clicks, ticks and long-press haptics with user
+haptic settings enabled; confirm physical timed feedback and no new
+effect_id/perform-related errors for the three IDs. Check existing trigger
+bridge haptics separately. The physical actuator and stock waveform parity
+are not yet verified; this is not a native driver repair.
+
 ## Source-only branch selection
 
 `manifest/rr17-deep-audit.xml` selects experimental device and vendor
-while retaining the existing kernel, Settings, Frameworks and native V5 pins.
+plus the pinned experimental framework haptics commit, retaining the existing
+kernel, Settings and native V5 pins.
 The unchanged standard manifest aliases still select mainline. Only install
 one manifest, and **do not run the mainline V3 helper** on this experimental
 source selection. That helper deliberately rejects different vendor pins.
@@ -77,9 +112,6 @@ lseek, and no loss of normal performance features during an extended soak.
 
 ## Remaining audit queue (not patched)
 
-- Haptics: 103 failed effect calls, missing `zte_vibrator/effect_id`; inspect
-  actual runtime kernel interfaces and stock HAL fallback before changing
-  behavior.
 - RGB: 23 failed accesses to `aw22xxx_led/rgb`; compare stock LED nodes.
 - Audio: long hotword AudioIn wakelock and periodic software music model
   restarts; distinguish intended Now Playing behavior from duplication.

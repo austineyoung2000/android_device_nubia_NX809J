@@ -83,8 +83,8 @@ public class SettingsActivity extends Activity {
         // ---- Cooling ----
         header(cooling, "Cooling");
         fanLevelRow(cooling, "Cooling fan");
-        levelRow(cooling, "Liquid cooling pump", "persist.sys.cooling.level",
-                new String[]{"Off", "Low", "Medium", "High"}, false);
+        levelRow(cooling, "Liquid cooling pump", CoolingTile.PROP_LEVEL,
+                new String[]{"Off", "On"}, false);
         chargeCoolSwitch(cooling, "Cool while fast charging");
         chargeFanLevelRow(cooling, "Fan speed while charging");
         note(cooling, "Fast charging is the one time this phone gets hot with nobody holding it, so "

@@ -8,8 +8,8 @@ sys.dt2w.arm    u:object_r:dt2w_prop:s0
 sys.fp.arm                 u:object_r:fp_wake_prop:s0
 persist.sys.fp_wake        u:object_r:fp_wake_prop:s0
 persist.sys.loudness       u:object_r:loudness_prop:s0
-persist.sys.fan.level      u:object_r:rm_hw_prop:s0
-persist.sys.cooling.level  u:object_r:rm_hw_prop:s0
+persist.sys.fan.level      u:object_r:nx809j_manual_cooling_prop:s0 exact string
+persist.sys.cooling.level  u:object_r:nx809j_manual_cooling_prop:s0 exact string
 
 # RedMagic hwcontrol daemon settings (RGB, edge-reject, triggers, haptics, auto-fan)
 # set by the RedMagicControl app, read/applied by the hwcontrol coredomain daemon.
@@ -17,7 +17,7 @@ persist.sys.rm.            u:object_r:rm_ctrl_prop:s0
 sys.rm.                    u:object_r:rm_ctrl_prop:s0
 
 # ODM init consumes these exact RGB keys. Keep them system-owned and vendor-readable;
-# all other rm_ctrl_prop keys remain internal (including cooling/battery controls).
+# all other rm_ctrl_prop keys remain internal except the exact cooling bridge below.
 persist.sys.rm.led.logo        u:object_r:nx809j_rgb_control_prop:s0 exact string
 persist.sys.rm.led.shoulder    u:object_r:nx809j_rgb_control_prop:s0 exact string
 persist.sys.rm.led.fan         u:object_r:nx809j_rgb_control_prop:s0 exact string
@@ -25,6 +25,10 @@ persist.sys.rm.lights_quiet    u:object_r:nx809j_rgb_control_prop:s0 exact strin
 persist.sys.rm.fan_rgb.active  u:object_r:nx809j_rgb_control_prop:s0 exact string
 persist.sys.rm.fan_rgb.value   u:object_r:nx809j_rgb_control_prop:s0 exact string
 sys.rm.settings_rev            u:object_r:nx809j_rgb_control_prop:s0 exact string
+
+# Only the existing two ODM charge-cooling action keys are vendor-readable.
+persist.sys.rm.chargecool.active u:object_r:nx809j_charge_cooling_prop:s0 exact string
+persist.sys.rm.chargecool.fan    u:object_r:nx809j_charge_cooling_prop:s0 exact string
 
 # Battery controller-private state (volatile; specific mappings override sys.rm. prefix).
 sys.rm.battery.limit_hold u:object_r:nx809j_charge_control_prop:s0 exact bool

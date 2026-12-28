@@ -255,3 +255,61 @@ lseek, and no loss of normal performance features during an extended soak.
 - Fingerprint: no framework HAL deaths during audit; ZTE process retained
   the same PID. No speculative fingerprint change.
 - Charging: confirmed working V3 baseline, no change.
+
+## Candidate 6: restore manual and charging cooling through existing ODM
+
+The Dec 28 14:51 runtime capture from the booted deep-audit build shows
+manual fan level 3 and auto=0, but all ten hardware samples report
+fan_enable=1 (the working RGB rail), fan_speed_level=0. Pump state is
+persist.sys.cooling.level=2 and all ten physical enable samples are 0.
+The two properties carry rm_hw_prop; chargecool.active and chargecool.fan
+carry rm_ctrl_prop. Actionable property enforcement is enabled. The running
+ODM RC hash is the exact V3 hash
+753068a1f101489d27cd8a59a0f3dfacdb5fb17eaf334e07fbedcb9476dab4b9.
+This reproduces the system-internal property contract mismatch previously
+found for RGB, plus an independent UI error: the original app's Settings
+spinner offered pump levels 2/3 although the existing ODM implements only
+0/1, exactly like the QS tile. No evidence here of a failed physical motor.
+
+Map the two exact existing manual level keys to a dedicated system-restricted
+property type, vendor-readable not vendor-writable. Keep the existing rm_hw_prop
+internal declaration unchanged, preserve system-side writers and auto-fan curve.
+Separate only the two existing charge cooling ODM action keys from internal
+rm_ctrl_prop into a system-restricted property type. Give vendor_init read,
+system_app write, hwcontrol read; the charge toggle, current threshold,
+battery controller properties, RGB bridge and unrelated settings stay as-is.
+No new raw hardware access or ODM actions, no changes to kernel, V5, donor,
+battery telemetry, charging enable/voltage/current or thermal thresholds.
+The original app's pump spinner becomes Off/On. The existing spinner clamps
+legacy 2/3 selections when the panel opens; explicitly select Off then On to
+apply the valid request. No new app-startup migration. Clear a stale persisted
+charge cooling request on a fresh app instance when inactive/low current
+and not holding, without changing the existing 120s release hysteresis.
+
+Five static tests verify the revised candidate. Earlier host trials verified
+the stale-request handling and on/off limits; real Android sepolicy compilation and physical operation remain
+untested. Test with charger unplugged: manual fan 0,1,3,5 and fan_speed_count;
+pump off/on and enable, then restore prior preference, test auto and idle,
+RGB/DND, charge cooling toggle and fixed/auto behavior independently while
+charging normally. Check thermal behavior; don't stress/fast-charge a phone
+without working cooling. Verify the unchanged V3 ODM hash and V5 pins.
+
+### DMA-BUF follow-up (diagnosis, no patch)
+
+The 14:51 capture has dmabufIter.bpf installed, but no /sys/fs/bpf/dmabuf
+directory and no dmabuf-iterator name in the filtered kallsyms output. BPF,
+BTF, DMA-BUF sysfs stats are enabled; /sys/kernel/dmabuf/buffers exists.
+dumpsys reports total DMA-BUF 462356 KiB, GPU 512320 KiB, normal RAM.
+The earlier 12-minute capture showed DMA-BUF, imported gralloc and GPU
+memory all declining, not a demonstrated growing leak. The missing BPF
+enumerator is an accounting/observability problem; distinguish absent
+kernel iterator target from boot loader/feature flag before patching.
+Preserve stock-derived kernel and native V5 allocation. Do not create
+fake pinned programs, change memory limits or disable security to hide it.
+
+The maintainer has deferred graphics/DMA-BUF changes until a concrete
+allocation, rendering or memory issue is reproduced. The LineageOS
+system/bpf loader additionally gates dmabufIter on the
+load_dmabuf_iterator feature flag, so an absent pin alone is not proof
+that the kernel lacks the target. No BPF, graphics or kernel patch in
+this cooling candidate.

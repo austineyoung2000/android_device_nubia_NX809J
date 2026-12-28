@@ -1,0 +1,16 @@
+# Copyright (C) 2026 The LineageOS Project
+# SPDX-License-Identifier: Apache-2.0
+
+# Read-only property bridge for the existing ODM V3 charge cooling actions.
+# No charging-enable, current, thermal or battery controller properties.
+system_restricted_prop(nx809j_charge_cooling_prop)
+get_prop(vendor_init, nx809j_charge_cooling_prop)
+set_prop(system_app, nx809j_charge_cooling_prop)
+get_prop(hwcontrol, nx809j_charge_cooling_prop)
+
+# The two manual level keys have a dedicated type, without changing the
+# earlier rm_hw_prop declaration or exposing any unrelated property.
+system_restricted_prop(nx809j_manual_cooling_prop)
+get_prop(vendor_init, nx809j_manual_cooling_prop)
+set_prop(system_app, nx809j_manual_cooling_prop)
+set_prop(hwcontrol, nx809j_manual_cooling_prop)

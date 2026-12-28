@@ -118,7 +118,10 @@ final class ChargeCooling {
             hold();
             return;
         }
-        if (!sHolding) return;
+        if (!sHolding) {
+            release(); // stale persisted request after a restart at low current
+            return;
+        }
         final long now = SystemClock.elapsedRealtime();
         if (sBelowSince == 0) sBelowSince = now;
         if (now - sBelowSince >= RELEASE_HOLD_MS) release();
@@ -150,7 +153,10 @@ final class ChargeCooling {
 
     private static void release() {
         sBelowSince = 0;
-        if (!sHolding) return;
+        // A prior app instance can leave the persisted request set. Now that
+        // ODM can consume it, clear it when the current sticky battery state
+        // says to release, even if this process has never held cooling.
+        if (!sHolding && "0".equals(Prop.get(PROP_ACTIVE, "0").trim())) return;
         Prop.set(PROP_ACTIVE, "0");
         sHolding = false;
         sHeldMode = "";

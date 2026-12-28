@@ -1,8 +1,8 @@
-# NX809J experimental battery parity (source only)
+# NX809J experimental battery telemetry v2 (source only)
 
-Branch: `experimental/nx809j-battery-parity`. Device baseline `ab21fb1570ab124ac77f7d094f237aa89a75937a`;
+Branch: `experimental/nx809j-battery-telemetry-v2`. Device baseline `ab21fb1570ab124ac77f7d094f237aa89a75937a`;
 frameworks/base baseline `06d81008de76e55d50bc4a76416d384b45f7d0c1`,
-battery framework commit `f231c58efb8bce608dd319fa2c7c4d0e244f72f9`. Keep both manifest aliases identical.
+battery framework commit `24222b068971ceff59145a875d07dfa53c3006b8`. Keep both manifest aliases identical.
 This overlay is NX809J-only. Replace the existing NX809J local-manifest copy
 (do not install a second overlay). Do not install this branch in a Pixel workspace.
 
@@ -15,8 +15,12 @@ This overlay is NX809J-only. Replace the existing NX809J local-manifest copy
   proxy for input; no automatic 2S factor, no 80 W label from OEM code 7.
 - 64-bit products replace use of overflowed power_now in the NX809J path.
   Battery proxy uses mV * µA / 1000, USB estimate uses µV * µA / 1000000.
-  Zero/implausibly small high-voltage USB input is rejected against the positive
-  battery proxy. This is a conservative heuristic, not a calibrated measurement.
+  High-voltage (>=16 V) 0–3 mA USB input is rejected independently of the
+  asynchronous battery proxy; other implausibly small input is rejected against
+  a positive battery proxy as before. This is a display-only conservative
+  heuristic, not a calibrated measurement. Dumpsys retains raw USB inputs,
+  rejection reason, cached HAL inputs and separate sample/HAL receipt ages.
+  Neither age makes the reads atomic.
   Existing broadcasts retain their original cadence. While the wired-charging
   lock screen is visible and awake, SystemUI requests a privileged sample at
   five-second intervals (one outstanding request). System server caches for two
@@ -32,8 +36,9 @@ This overlay is NX809J-only. Replace the existing NX809J local-manifest copy
   switch or ignored threshold nodes. Fresh-install charging control is disabled
   by default (80% remains an opt-in limit); existing explicit user settings are
   preserved. The volatile bypass and limit requests are arbitrated independently;
-  a limit wins during grace, and RR only releases a hold it acquired. The old
-  ODM property direct writer is removed. No USB suspend or charge tuning writes.
+  a limit wins during grace, and RR only releases a hold it acquired. The corresponding source ODM property direct writer is removed; a retained
+  donor ODM may still contain it. Audit actual on-device RC and ownership flags
+  before assuming exclusive ownership. No USB suspend or charge tuning writes.
 - Recovery-only AOSP Health AIDL service uses the existing stock kernel modules;
   eight omitted battery modules are restored to the recovery-only list. Normal
   ramdisk/boot module list remains unchanged.
@@ -49,6 +54,17 @@ This overlay is NX809J-only. Replace the existing NX809J local-manifest copy
 - Verify V5 vendor, core, HAL, interface, Settings and kernel revisions remain
   identical to the baseline manifest. The only changed project selections are
   the NX809J device branch and framework pin.
+
+## V2 regression scope
+- Based on the exact pre-native-Toolbox device commit `61ccc10431dbe0b0e55485f6edb0bfd3845eec3d`.
+- Restore original RedMagicControl; no new Toolbox, Settings entry or root companion.
+- Reproduce the false 16.704 V × 3 mA (50,112 µW) display reading with
+  negative, zero and weak positive cached battery current. Preserve the raw
+  evidence and hide the invalid result rather than inventing adapter power.
+- Preserve the stock vendor IHealth service, recovery health, V5 and the
+  11.5.9 hybrid. No charge limit, pump, PD/PPS or thermal writes were added.
+- Real charging speed, raw electrical units and negotiation transitions still
+  require matching stock/ROM captures and a suitable external meter.
 
 ## Runtime acceptance (not yet tested)
 1. Confirm SELinux enforcing, normal boot, V5 display and device UI unchanged.
@@ -75,7 +91,9 @@ This overlay is NX809J-only. Replace the existing NX809J local-manifest copy
 Run `battery/tests/runtime-audit.sh` on Android (root recommended for read-only
 sysfs access), redirect stdout to a report. The ten samples collect independent
 USB input estimates plus the live framework reading, charge control ownership,
-and HAL values. Run once with a stock charger at a naturally lower SOC, once
+and HAL values, with the raw USB pair read only once per sample. Optional
+`fast` mode collects 30 samples with one-second sleeps and fewer framework dumps.
+Raw arithmetic is never an actual meter reading. Run once with a stock charger at a naturally lower SOC, once
 near full, and once with a PC cable. Do not discharge or heat the phone solely
 for the test. Recovery: run `sh runtime-audit.sh recovery` via recovery ADB for
 raw capacity and Health service information (no partition or settings writes).

@@ -47,8 +47,8 @@ class RgbPolicyTest(unittest.TestCase):
         self.assertEqual(mapped, KEYS)
         self.assertRegex(context, r"(?m)^persist\.sys\.rm\.\s+u:object_r:rm_ctrl_prop:s0$")
         self.assertRegex(context, r"(?m)^sys\.rm\.\s+u:object_r:rm_ctrl_prop:s0$")
-        self.assertRegex(context, r"(?m)^persist\.sys\.fan\.level\s+u:object_r:rm_hw_prop:s0$")
-        self.assertRegex(context, r"(?m)^persist\.sys\.cooling\.level\s+u:object_r:rm_hw_prop:s0$")
+        self.assertRegex(context, r"(?m)^persist\.sys\.fan\.level\s+u:object_r:nx809j_manual_cooling_prop:s0 exact string$")
+        self.assertRegex(context, r"(?m)^persist\.sys\.cooling\.level\s+u:object_r:nx809j_manual_cooling_prop:s0 exact string$")
         self.assertRegex(context, r"(?m)^sys\.rm\.battery\.owned_hold\s+u:object_r:nx809j_charge_control_prop:s0 exact bool$")
 
     def test_vendor_init_read_only_system_writers_preserved(self):

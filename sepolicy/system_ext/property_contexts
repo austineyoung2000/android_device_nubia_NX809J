@@ -16,6 +16,16 @@ persist.sys.cooling.level  u:object_r:rm_hw_prop:s0
 persist.sys.rm.            u:object_r:rm_ctrl_prop:s0
 sys.rm.                    u:object_r:rm_ctrl_prop:s0
 
+# ODM init consumes these exact RGB keys. Keep them system-owned and vendor-readable;
+# all other rm_ctrl_prop keys remain internal (including cooling/battery controls).
+persist.sys.rm.led.logo        u:object_r:nx809j_rgb_control_prop:s0 exact string
+persist.sys.rm.led.shoulder    u:object_r:nx809j_rgb_control_prop:s0 exact string
+persist.sys.rm.led.fan         u:object_r:nx809j_rgb_control_prop:s0 exact string
+persist.sys.rm.lights_quiet    u:object_r:nx809j_rgb_control_prop:s0 exact string
+persist.sys.rm.fan_rgb.active  u:object_r:nx809j_rgb_control_prop:s0 exact string
+persist.sys.rm.fan_rgb.value   u:object_r:nx809j_rgb_control_prop:s0 exact string
+sys.rm.settings_rev            u:object_r:nx809j_rgb_control_prop:s0 exact string
+
 # Battery controller-private state (volatile; specific mappings override sys.rm. prefix).
 sys.rm.battery.limit_hold u:object_r:nx809j_charge_control_prop:s0 exact bool
 sys.rm.battery.owned_hold u:object_r:nx809j_charge_control_prop:s0 exact bool

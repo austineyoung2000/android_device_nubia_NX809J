@@ -1,0 +1,14 @@
+# Copyright (C) 2026 The LineageOS Project
+# SPDX-License-Identifier: Apache-2.0
+
+# Only the RGB keys consumed by redmagic_hw_arm.rc cross the system/ODM boundary.
+# system_internal_prop prevents vendor_init from reading their values and causes
+# actionable-property validation to reject the ODM init triggers. Keep these
+# seven properties system-owned, permitting vendor_init to read, not to set.
+system_restricted_prop(nx809j_rgb_control_prop)
+get_prop(vendor_init, nx809j_rgb_control_prop)
+
+# Preserve the existing system-side callers of rm_ctrl_prop for these exact keys.
+set_prop(system_app, nx809j_rgb_control_prop)
+set_prop(hwcontrol, nx809j_rgb_control_prop)
+set_prop(system_server, nx809j_rgb_control_prop)

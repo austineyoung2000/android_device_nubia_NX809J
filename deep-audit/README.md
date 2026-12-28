@@ -61,6 +61,42 @@ effect_id/perform-related errors for the three IDs. Check existing trigger
 bridge haptics separately. The physical actuator and stock waveform parity
 are not yet verified; this is not a native driver repair.
 
+## Candidate 3: RedMagicControl RGB property bridge
+
+The follow-up runtime sample shows that all three LED zone properties change from
+breathing green to constant green, `lights_quiet=0`, the original ODM V3 RC SHA256
+is unchanged, both services run, and all 15 fan-rail samples stay at 0.
+The AW22xxx driver exists; its `effect` and `cfg` nodes are system-owned 0664.
+This rules out a missing LED device and a DND gate as the immediate explanation.
+
+The source policy labels all RedMagic settings `system_internal_prop`, but the
+existing ODM init actions run in `vendor_init`. Android init checks whether
+vendor_init can read actionable property triggers (when the compatibility flag
+is enabled) and expands their property arguments in the vendor subcontext.
+Internal properties are inaccessible to non-coredomain readers. This is a
+source-level contract mismatch consistent with the observed non-execution;
+the original boot-time rejection log was not captured.
+
+Expose **only the seven exact existing RGB action keys** as a system-restricted
+property type. Grant vendor_init read access, not setter access; retain the
+existing app, hwcontrol and system_server writers. The existing ODM action
+code and fan/charging/trigger/battery property types and rules are unchanged.
+No new sysfs permissions, direct root app, or hardware controls added. The
+ODM RC hash and vendor/display/framework pins remain unchanged.
+
+The separate Qualcomm Lights HAL failure targets the existing `rgb` attribute
+(root:root 0644), whereas the HAL runs as system:system. Do not chmod it or
+activate a competing writer without checking stock ownership and interaction
+with RedMagicControl; this candidate targets the built-in app only.
+
+After a full Android policy build, signed experimental update and boot:
+verify the seven keys carry the new type (`getprop -Z KEY`), with SELinux
+enforcing; repeat the RGB test, confirm physical light and correct DND restore;
+verify the fan rail transitions appropriately, including all effects off and
+auto fan transitions, and confirm V3 charging/cooling remain working. The
+original actions deliberately raise the shared rail; idle power must be tested
+before merging. Static tests do not prove a policy build or device fix.
+
 ## Source-only branch selection
 
 `manifest/rr17-deep-audit.xml` selects experimental device and vendor
@@ -112,7 +148,8 @@ lseek, and no loss of normal performance features during an extended soak.
 
 ## Remaining audit queue (not patched)
 
-- RGB: 23 failed accesses to `aw22xxx_led/rgb`; compare stock LED nodes.
+- Qualcomm Lights HAL RGB: separate root-owned `rgb` attribute; compare stock
+  ownership and arbitration before permitting an additional writer.
 - Audio: long hotword AudioIn wakelock and periodic software music model
   restarts; distinguish intended Now Playing behavior from duplication.
 - DMA-BUF: 61 missing BPF iterator access messages; compare kernel config and

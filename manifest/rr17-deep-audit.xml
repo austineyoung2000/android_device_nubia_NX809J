@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  NX809J ONLY: rr17-deep-audit experimental source selection.
+  Based on the 11.5.9 / ODM V3 / native V5 nx809j-rr17 baseline.
+  Source audit only until the QAPE-only vendor candidate is independently
+  repacked, compared and integrated into the signed UPDATE builder.
+  Do not use the mainline V3 build helper for this branch.
+  Install instead of (not alongside) the standard NX809J local manifest.
+-->
+<manifest>
+  <project name="austineyoung2000/android_device_nubia_NX809J"
+           path="device/nubia/NX809J" remote="github" revision="rr17-deep-audit" />
+  <project name="IronShing/android_kernel_nubia_NX809J"
+           path="device/nubia/NX809J-kernel" remote="github" revision="lineage-23" />
+  <project name="austineyoung2000/android_vendor_nubia_NX809J"
+           path="vendor/nubia/NX809J" remote="github" revision="5aafbd5d0f7867d8bf39c94b476f38575b090093" upstream="refs/heads/rr17-deep-audit" />
+  <!-- Native SM8850 paths; retain RR's separate SM8750 projects. -->
+  <remove-project name="hardware_qcom-caf_sm8850_display_core" />
+  <project name="austineyoung2000/hardware_qcom-caf_sm8850_display_core"
+           path="hardware/qcom-caf/sm8850/display/core" remote="github"
+           revision="cd41ca0ccf7e562901193bcd2adaadfa43fb8e50" upstream="refs/heads/rr-17.0-nx809j-zte-exp" groups="qcom" />
+  <remove-project name="hardware_qcom-caf_sm8850_display_hal" />
+  <project name="austineyoung2000/hardware_qcom-caf_sm8850_display_hal"
+           path="hardware/qcom-caf/sm8850/display/hal" remote="github"
+           revision="5d4394810ea68c75cbe29b29f8f79b80f036e87a" upstream="refs/heads/rr-17.0-nx809j-zte-exp" groups="qcom" />
+  <extend-project name="LineageOS/android_vendor_qcom_opensource_display-intf"
+                  path="hardware/qcom-caf/sm8850/display/intf"
+                  revision="70a4f1221f36758cb22595470571fcee5b976561" />
+  <!-- Apply only to Settings in this NX809J overlay, including an earlier personal RR override. -->
+  <remove-project name="packages_apps_Settings" path="packages/apps/Settings" optional="true" />
+  <remove-project name="austineyoung2000/packages_apps_Settings" path="packages/apps/Settings" optional="true" />
+  <project name="austineyoung2000/packages_apps_Settings" path="packages/apps/Settings"
+           remote="github" revision="379d714d2be631cdbdb755b85d2f83481559dcf5"
+           upstream="refs/heads/nx809j-rr17" groups="pdk-fs,pdk-cw-tvc,sysui-studio" />
+  <!-- This overlay is solely for NX809J; never install in Pixel workspaces. -->
+  <remove-project name="frameworks_base" path="frameworks/base" optional="true" />
+  <remove-project name="austineyoung2000/frameworks_base" path="frameworks/base" optional="true" />
+  <project name="austineyoung2000/frameworks_base" path="frameworks/base"
+           remote="github" revision="d6de00483a5a18602f78e280f54e241f42527fda"
+           upstream="refs/heads/nx809j-rr17" groups="pdk-cw-fs,pdk-fs,sysui-studio" />
+</manifest>

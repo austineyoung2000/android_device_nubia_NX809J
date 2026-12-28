@@ -1,0 +1,92 @@
+# NX809J rr17-deep-audit
+
+Isolated experimental stability work, based on device
+`121dd80a606016938c527782e3ad6844ec6530cf` and vendor
+`2e46a4632b31430f2763c354c982cdb55b56655e` from `nx809j-rr17`.
+The main branch and its standard build manifest remain untouched.
+
+## Candidate 1: Qualcomm QAPE service
+
+The Dec 28 2026 audit observed **147** live `vendor.qsap.qapeservice`
+SIGSYS exits, a median restart interval of about 5 seconds, and 147
+explicit libminijail `blocked syscall: lseek` messages. Other service
+policies already contain this syscall rule. The vendor branch adds only
+`lseek: 1` to the QAPE service's private policy, not to a shared policy.
+Seccomp and SELinux stay enabled. The cause of the denied call is observed;
+stock runtime behavior and physical-device correction still need verification.
+
+The 11.5.9 V5 builder consumes a **pinned prebuilt hybrid vendor**, so a
+source-only policy edit would not reach the phone. The new
+`repack_qape_vendor.py` prepares a separate candidate using both exact pinned
+images. It requires byte-identical stock/hybrid QAPE policy, executable and
+init file, rejects an existing/restricted lseek rule and unknown policy syntax,
+and only appends the one rule to the hybrid's policy. It verifies every
+entry's contents and metadata after EROFS reconstruction (same documented
+symlink-mode normalization as V5/ODM V3), all eight V5 binaries and the
+guarded resolution XML, the original partition extent and UUID, and the
+untouched input hashes. It writes a new image and receipt, never overwrites
+an existing image, and never flashes, signs or changes a device.
+
+## Source-only branch selection
+
+`manifest/rr17-deep-audit.xml` selects experimental device and vendor
+while retaining the existing kernel, Settings, Frameworks and native V5 pins.
+The unchanged standard manifest aliases still select mainline. Only install
+one manifest, and **do not run the mainline V3 helper** on this experimental
+source selection. That helper deliberately rejects different vendor pins.
+No boot, firmware, ODM V3, kernel module, battery telemetry, Pixel, or PR
+branch changes are made here.
+
+## Offline experimental image creation
+
+Once the original stock 11.5.9 vendor and pinned existing 11.5.9 V5 hybrid
+are available on the build host, use exact paths and a new destination:
+
+```bash
+sudo python3 -I device/nubia/NX809J/deep-audit/repack_qape_vendor.py \
+  --stock /absolute/path/to/verified-stock-11.5.9-vendor.img \
+  --hybrid /absolute/path/to/verified-11.5.9-V5-hybrid-vendor.img \
+  --bin "$PWD/out/host/linux-x86/bin" \
+  --output /absolute/path/to/new-qape-vendor.img \
+  --report /absolute/path/to/new-qape-vendor.json
+```
+
+The expected stock SHA256 is
+`f3429fea93381b5cf09d97b0e3682aed3f4b999203e5315baf7cac5900509013`;
+the V5 hybrid SHA256 is
+`bc9afa4c5f3fdb22b9ed84c5db2030a2f59f1fb1da83eeb037de9cbbc554c164`.
+
+Do not flash either raw image. Before producing a test UPDATE, integrate the
+verified candidate hash and receipt in the branch-specific signed OTA builder,
+independently compare candidate entries against the existing hybrid, and
+retain full VINTF, V5, ODM V3, donor partition and signed payload verification.
+Keep the existing signed V3 rollback. No candidate digest is guessed here;
+real image reconstruction requires Austin's locally held inputs.
+
+Run host-only fixtures:
+
+```bash
+python3 -B -m unittest discover -s device/nubia/NX809J/deep-audit/tests -v
+```
+
+For a later booted candidate, copy `runtime-check.sh` to the phone's Download
+directory and run `su -c 'sh /sdcard/Download/runtime-check.sh'` from Termux.
+It samples the QAPE PID/state for a minute and captures relevant log evidence.
+Acceptance: QAPE stays running with the same PID, no new SIGSYS or blocked
+lseek, and no loss of normal performance features during an extended soak.
+
+## Remaining audit queue (not patched)
+
+- Haptics: 103 failed effect calls, missing `zte_vibrator/effect_id`; inspect
+  actual runtime kernel interfaces and stock HAL fallback before changing
+  behavior.
+- RGB: 23 failed accesses to `aw22xxx_led/rgb`; compare stock LED nodes.
+- Audio: long hotword AudioIn wakelock and periodic software music model
+  restarts; distinguish intended Now Playing behavior from duplication.
+- DMA-BUF: 61 missing BPF iterator access messages; compare kernel config and
+  loaded BPF programs before changing accounting.
+- Display: 10 repeated post-blend dither errors; preserve V5 mode/size and
+  test feature behavior. Camera extension 14 errors need stock comparison.
+- Fingerprint: no framework HAL deaths during audit; ZTE process retained
+  the same PID. No speculative fingerprint change.
+- Charging: confirmed working V3 baseline, no change.

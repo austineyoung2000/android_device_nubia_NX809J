@@ -1,4 +1,4 @@
-# NX809J software-only battery regression V4 (experimental)
+# NX809J software-only battery regression V4
 
 Base: device df52a7f640639dcc6b36db46830afa4e3e27f907; frameworks/base
 e09844952225001df7891985f57528280722ebce. Keep the exact V5 display and vendor
@@ -61,8 +61,8 @@ thermal/BCL policy, charging limits and shared Pixel branches unchanged.
 Host JVM regression fixtures exercise signed power, overflow, freshness,
 unplugged/denied reads, separate SOH/retention and existing USB heuristics.
 Existing charge-ownership tests remain unchanged. Recovery diff must apply
-cleanly to RR recovery alongside existing touch/OTA guard patches; full
-Android compilation, signing, boot and physical measurements remain pending.
+cleanly to RR recovery alongside existing touch/OTA guard patches. See the
+validation record below for the December 29 build and runtime results.
 
 Run battery/tests/runtime-audit.sh once unplugged and once plugged in at a
 naturally lower SOC when convenient. Compare liveBatterySignedUw,
@@ -73,3 +73,11 @@ No forced charging or deliberate heating. In recovery use adb shell to read
 interval, and compare UI with raw capacity. If missing, expect --%, collect the
 recovery readiness report and retain the known-good signed recovery. Compare
 with actual stock behavior; no kernel replacement required for this candidate.
+
+## December 29 promotion record
+
+The stacked battery V4 + status-bar/UDC candidate (framework `4e46ee4609940aaeaec2036f4cd80f5015bed8d2`, device `bf451da2123372be842c750f42335e738cd700fd`) compiled, passed signed OTA verification and booted. The maintainer approved promotion to `nx809j-rr17`.
+
+Ten unplugged and ten plugged-in samples from the new build matched all 20 signed power calculations using each live voltage/current pair. Live sample age was 1–10 ms (not proof of physical sensor freshness); retention was 8785 basis points and raw SOH 9200. All ten plugged samples were online with charging enabled and all invalid live USB input estimates were rejected. Peak observed battery-side estimate was 26.469 W, not adapter input power.
+
+The raw kernel `power_now` issue, absent CAS interface, unreliable live USB readings and HAL callback cadence remain limitations. Actual adapter wattage is unverified. Recovery battery UI was included in the compiled package but its displayed percentage still requires a physical recovery check. No safety policy, hardware charging limit, V5 pin or kernel change is implied by promotion.

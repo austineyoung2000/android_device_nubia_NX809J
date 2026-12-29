@@ -1,6 +1,7 @@
-# NX809J stock-height status bar + UDC Island (experimental)
+# NX809J stock-height status bar + UDC Island
 
-This candidate stacks on battery V4, not the production device or framework branch.
+This change was originally tested on a separate candidate stacked on battery V4,
+then promoted to the NX809J production branches by the maintainer.
 It keeps the original bootable kernel, vendor/ODM, V5 display pins, guarded
 resolution flow, recovery battery patch and charging ownership policy.
 
@@ -34,7 +35,7 @@ the 107px bar, so the Island's drawn ring is fitted smaller around the estimated
 center, including stroke and user ring scale; the UDC hardware and mask code are
 not modified. The camera-clock, V5 display stack, and Pixel branches are untouched.
 
-## Validation before promotion
+## Validation checklist from the original candidate
 
 Source geometry arithmetic was exercised in 48,265 assertions including both
 resolutions, signed offsets, nested padding, corner clearance and ring fitting.
@@ -64,5 +65,12 @@ su -c 'wm size; wm density; cmd display get-active-mode 0; dumpsys window displa
 su -c 'dumpsys activity service com.android.systemui/.SystemUIService StatusBarInsetsProvider'
 ```
 
-Do not merge into production until both resolutions, privacy, Island, and the
-battery regression have been tested on the actual phone.
+## December 29 promotion record
+
+The stacked candidate compiled, passed signed UPDATE packaging and booted. The
+maintainer reported that UDC camera and Dynamic Island worked well and the build
+worked as expected; the battery V4 report verified all 20 live signed arithmetic
+samples. The maintainer explicitly approved promotion to `nx809j-rr17`.
+The exact inset values and individual privacy/padding/rotation/HDR/QMS checklist
+results were not separately instrumented in the uploaded battery log; retain the
+checklist for follow-up. Recovery battery UI percentage remains physically unverified.

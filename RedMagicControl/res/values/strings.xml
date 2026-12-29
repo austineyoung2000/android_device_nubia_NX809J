@@ -25,4 +25,5 @@
     <string name="level_high">High</string>
     <string name="home_clock_widget_label">Home clock</string>
     <string name="home_clock_widget_desc">Local time and date, plus your home time zone while you travel</string>
+    <string name="rr_hardware_control_summary">Cooling, charging, gaming and device hardware</string>
 </resources>

@@ -1,10 +1,19 @@
 package com.nubia.rmcontrol;
 
 import android.app.Activity;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.os.UserHandle;
+import android.view.MotionEvent;
+import com.android.internal.policy.RrAnimationStyle;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.widget.ImageButton;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.os.Bundle;
 import android.os.ServiceManager;
 import android.security.rkp.IGetKeyCallback;
@@ -13,7 +22,6 @@ import android.security.rkp.IRegistration;
 import android.security.rkp.IRemoteProvisioning;
 import android.security.rkp.RemotelyProvisionedKey;
 import android.provider.Settings;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.AdapterView;
@@ -64,14 +72,17 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        mUi = new RmControlUi(this);
+        getWindow().setDecorFitsSystemWindows(false);
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        android.view.WindowInsetsController bars = getWindow().getInsetsController();
+        if (bars != null) {
+            int light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            bars.setSystemBarsAppearance(mUi.night ? 0 : light, light);
+        }
         int pad = dp(16);
-
-        // ---------------------------------------------------------------
-        // Tabbed layout. Each section-builder below takes its parent layout,
-        // so we just hand it the page for its tab instead of one long scroll.
-        // Framework views only (no androidx): a horizontal tab strip on top and
-        // one ScrollView per tab in a FrameLayout, one visible at a time.
-        // ---------------------------------------------------------------
         LinearLayout cooling  = newPage(pad);
         LinearLayout lighting = newPage(pad);
         LinearLayout controls = newPage(pad);
@@ -79,40 +90,46 @@ public class SettingsActivity extends Activity {
         LinearLayout display  = newPage(pad);
         LinearLayout privacy  = newPage(pad);
         LinearLayout system   = newPage(pad);
+        LinearLayout battery  = newPage(pad);
+        LinearLayout gaming   = newPage(pad);
+        LinearLayout touch    = newPage(pad);
+        LinearLayout wake     = newPage(pad);
 
         // ---- Cooling ----
         header(cooling, "Cooling");
         fanLevelRow(cooling, "Cooling fan");
         levelRow(cooling, "Liquid cooling pump", CoolingTile.PROP_LEVEL,
                 new String[]{"Off", "On"}, false);
-        chargeCoolSwitch(cooling, "Cool while fast charging");
-        chargeFanLevelRow(cooling, "Fan speed while charging");
-        note(cooling, "Fast charging is the one time this phone gets hot with nobody holding it, so "
+        header(battery, "Charging cooling");
+        chargeCoolSwitch(battery, "Cool while fast charging");
+        chargeFanLevelRow(battery, "Fan speed while charging");
+        note(battery, "Fast charging is the one time this phone gets hot with nobody holding it, so "
                 + "charging turns the cooling on by itself: the liquid pump runs, and the fan runs "
                 + "at whatever speed you pick here. On \"Auto\" the fan follows the same temperature "
                 + "curve as the Cooling fan setting instead of sitting at one fixed speed.");
         rmSwitch(cooling, "Fan ring RGB while auto fan runs", "persist.sys.rm.fan_rgb_follow", true);
         note(cooling, "Lights the fan ring whenever the automatic fan is actually spinning, so the "
                 + "ring tells you the phone is cooling itself. It uses the fan ring's own colour "
-                + "and effect from the Lighting tab; if that zone's effect is off it keeps your "
+                + "and effect from RGB lighting; if that zone's effect is off it keeps your "
                 + "colour and just makes it steady, so pick the colour there. Your Lighting setting is restored the moment the fan stops, and this does "
                 + "nothing unless the Cooling fan is set to Auto.");
-        rmSwitch(cooling, "Cool while gaming", "persist.sys.rm.gamecool", true);
-        gameFanLevelRow(cooling, "Fan speed while gaming");
+        header(gaming, "Game performance and cooling");
+        rmSwitch(gaming, "Cool while gaming", "persist.sys.rm.gamecool", true);
+        gameFanLevelRow(gaming, "Fan speed while gaming");
         // Asked repeatedly on XDA: users set this to Off, hear the fan anyway, and report it as a
         // bug. It only governs the gaming boost -- the main "Cooling fan" above is a separate
         // control and ships on Auto.
-        note(cooling, "This only controls the extra cooling while you are gaming. It does not turn "
-                + "the fan off: \"Cooling fan\" at the top of this tab is the main control and is "
+        note(gaming, "This only controls the extra cooling while you are gaming. It does not turn "
+                + "the fan off: \"Cooling fan\" in the Cooling page is the main control and is "
                 + "set to Auto out of the box, so the phone still cools itself by temperature. Set "
                 + "that one to Off if you want the fan silent.");
-        gpuProfileRow(cooling);
-        gameTouchRateRow(cooling);
-        gppSection(cooling);
-        chargeSepSection(cooling);
+        gpuProfileRow(gaming);
+        gameTouchRateRow(gaming);
+        gppSection(gaming);
+        chargeSepSection(battery);
         // GamePerfWifi has no setting of its own -- it is automatic and therefore invisible, and
         // people have gone looking for a "wifi low latency" toggle that does not exist. Say so.
-        note(cooling, "Launching a game from Game Space also maxes out WiFi performance "
+        note(gaming, "Launching a game from Game Space also maxes out WiFi performance "
                 + "automatically \u2014 the WiFi radio is held out of power-saving for as long as the "
                 + "game is in the foreground, and released when you leave it. There is no setting "
                 + "for this and nothing to turn on; it applies to games you have added to Game "
@@ -126,7 +143,7 @@ public class SettingsActivity extends Activity {
         // Sleeping: nothing may glow, the auto-fan ring included.
         {
             LinearLayout row = labelledRow(lighting, "All lights off during Do Not Disturb");
-            Switch sw = new Switch(this);
+            Switch sw = mUi.toggle();
             sw.setChecked(Prop.getBool(QuietLights.PROP_ENABLED, true));
             sw.setOnCheckedChangeListener((v, on) -> {
                 Prop.set(QuietLights.PROP_ENABLED, on ? "1" : "0");
@@ -154,7 +171,7 @@ public class SettingsActivity extends Activity {
         // saved opens the picker instead of leaving the triggers silently dead.
         {
             LinearLayout row = labelledRow(controls, "Map triggers to touch (games)");
-            Switch sw = new Switch(this);
+            Switch sw = mUi.toggle();
             sw.setChecked(Prop.getBool("persist.sys.rm.trig_map", false));
             sw.setOnCheckedChangeListener((v, on) -> {
                 Prop.set("persist.sys.rm.trig_map", on ? "1" : "0");
@@ -168,7 +185,7 @@ public class SettingsActivity extends Activity {
             row.addView(sw);
         }
         LinearLayout trigRow = labelledRow(controls, "Position the L / R touch targets");
-        Button trigPos = new Button(this);
+        Button trigPos = mUi.button();
         trigPos.setText("Position");
         trigPos.setOnClickListener(v ->
                 startActivity(new android.content.Intent(this, TriggerMapperActivity.class)));
@@ -189,12 +206,12 @@ public class SettingsActivity extends Activity {
         sliderRow(controls);
 
         // ---- Haptics ----
-        header(controls, "Haptics");
-        haptics(controls);
+        header(touch, "Haptics");
+        haptics(touch);
 
         // ---- Touch ----
-        header(controls, "Touch");
-        rmSwitch(controls, "Edge touch rejection (anti-grip)", "persist.sys.rm.edge_reject", true);
+        header(touch, "Touch");
+        rmSwitch(touch, "Edge touch rejection (anti-grip)", "persist.sys.rm.edge_reject", true);
 
         // ---- Audio ----
         header(audio, "Audio");
@@ -241,10 +258,10 @@ public class SettingsActivity extends Activity {
         homeClockRows(display);
 
         // ---- Wake ----
-        header(system, "Wake");
-        addSwitch(system, getString(R.string.tile_fpwake), "persist.sys.fp_wake.enabled");
-        addSwitch(system, getString(R.string.tile_dt2w), "persist.sys.dt2w.enabled");
-        cameraGestureRow(system);
+        header(wake, "Wake");
+        addSwitch(wake, getString(R.string.tile_fpwake), "persist.sys.fp_wake.enabled");
+        addSwitch(wake, getString(R.string.tile_dt2w), "persist.sys.dt2w.enabled");
+        cameraGestureRow(wake);
 
         // ---- Privacy: per-app camera / mic / location guard ----
         header(privacy, "Privacy guard");
@@ -268,9 +285,9 @@ public class SettingsActivity extends Activity {
         rkpRow(system);
 
         // ---- Battery ----
-        header(system, "Battery");
-        dozeOffline(system);
-        note(system, "When the phone has no network at all — airplane mode with WiFi off, or no "
+        header(battery, "Battery");
+        dozeOffline(battery);
+        note(battery, "When the phone has no network at all — airplane mode with WiFi off, or no "
                 + "signal — Android still wakes it every few minutes to run background work it "
                 + "cannot actually do. This makes it stay asleep longer in that situation.\n\n"
                 + "It switches itself off the moment any network appears, so notifications are "
@@ -278,20 +295,20 @@ public class SettingsActivity extends Activity {
                 + "off there too.\n\n"
                 + "Alarms, timers and reminders always ring, on or off. Only offline background "
                 + "work (local backups, indexing) waits longer. Expect a small saving.");
-        minutesRow(system, "Light doze window", OfflineDoze.KEY_LIGHT_IDLE, OfflineDoze.DEF_LIGHT_IDLE);
-        minutesRow(system, "Light doze maximum", OfflineDoze.KEY_LIGHT_MAX, OfflineDoze.DEF_LIGHT_MAX);
-        minutesRow(system, "Deep doze window", OfflineDoze.KEY_IDLE, OfflineDoze.DEF_IDLE,
+        minutesRow(battery, "Light doze window", OfflineDoze.KEY_LIGHT_IDLE, OfflineDoze.DEF_LIGHT_IDLE);
+        minutesRow(battery, "Light doze maximum", OfflineDoze.KEY_LIGHT_MAX, OfflineDoze.DEF_LIGHT_MAX);
+        minutesRow(battery, "Deep doze window", OfflineDoze.KEY_IDLE, OfflineDoze.DEF_IDLE,
                 new int[] {60, 90, 120, 180, 240, 360});
-        minutesRow(system, "Deep doze maximum", OfflineDoze.KEY_MAX_IDLE, OfflineDoze.DEF_MAX_IDLE,
+        minutesRow(battery, "Deep doze maximum", OfflineDoze.KEY_MAX_IDLE, OfflineDoze.DEF_MAX_IDLE,
                 new int[] {360, 480, 720, 1440});
-        note(system, "How long the phone sleeps between maintenance wake-ups while offline; each "
+        note(battery, "How long the phone sleeps between maintenance wake-ups while offline; each "
                 + "window doubles until it reaches the maximum. Android's own values are "
                 + "5 / 15 min (light doze) and 1 / 6 h (deep doze) — higher means fewer wake-ups. "
                 + "While the switch is on and the phone is offline, background alarms from apps "
                 + "(including Google Play services, which Android otherwise lets through) also "
                 + "wait for the next window; alarm clocks still ring. Only while offline and only "
                 + "while the switch above is on.");
-        batteryStatsRow(system);
+        batteryStatsRow(battery);
 
         // ---- Add-ons (XDA #250, NX123Dos) ----
         header(system, "Google add-ons");
@@ -306,10 +323,15 @@ public class SettingsActivity extends Activity {
         header(system, "Reset");
         settingsResetSection(system);
 
-        setContentView(buildTabbedRoot(
-                new String[]{"Cooling", "Lighting", "Controls", "Audio", "Display", "Privacy", "System"},
-                new LinearLayout[]{cooling, lighting, controls, audio, display, privacy, system}));
+        setContentView(buildHub(new LinearLayout[]{cooling, battery, gaming, lighting,
+                controls, touch, display, audio, privacy, wake, system}));
         setTitle(R.string.app_name);
+        if (b != null) {
+            int previous = b.getInt("rm_hub_page", -1);
+            int[] offsets = b.getIntArray("rm_hub_scroll");
+            if (offsets != null && offsets.length == mScrolls.length) mPendingOffsets = offsets;
+            navigate(previous, false);
+        }
 
         maybeOpenPrivacyEditor(getIntent());
     }
@@ -331,6 +353,7 @@ public class SettingsActivity extends Activity {
         final String pkg = it.getStringExtra(PrivacyGuard.EXTRA_PKG);
         if (pkg == null) return;
         it.removeExtra(PrivacyGuard.EXTRA_OPEN_EDITOR);   // one-shot: don't reopen on rotate/resume
+        navigate(PAGE_PRIVACY, false);
         getWindow().getDecorView().post(() -> showPrivacyAppEditor(pkg, () -> {}));
     }
 
@@ -341,120 +364,253 @@ public class SettingsActivity extends Activity {
     private int statusBarPx() { int h = sysBarPx("status_bar_height"); return h > 0 ? h : dp(24); }
     private int navBarPx() { return sysBarPx("navigation_bar_height"); }
 
-    /** One tab page: a vertical column, padded, ready for section builders. */
+    private RmControlUi mUi;
+    private static final int PAGE_PRIVACY = 8;
+    private static final String[] PAGE_TITLES = {"Cooling", "Battery & charging",
+            "Gaming", "RGB lighting", "Shoulder triggers & slider", "Touch & haptics",
+            "Display & desktop", "Audio", "Privacy", "Wake & gestures", "Advanced"};
+    private static final String[] PAGE_SUMMARIES = {
+            "Fan, liquid pump and automatic cooling", "Fast charge, separation and idle",
+            "GPU, touch rate and NPU game processing", "Logo, shoulder strip and fan ring",
+            "Trigger mapping and Magic slider", "Vibration and edge rejection",
+            "External displays, desktop and interface", "Extra loudness and makeup gain",
+            "Permission guard, screenshots and recording", "Fingerprint, double tap and camera",
+            "Attestation, add-ons, background apps, logs and reset"};
+    private static final int[] PAGE_ICONS = {R.drawable.ic_rm_ui_fan, R.drawable.ic_rm_ui_battery,
+            R.drawable.ic_rm_ui_gaming, R.drawable.ic_rm_ui_lighting, R.drawable.ic_rm_ui_controls,
+            R.drawable.ic_rm_ui_touch, R.drawable.ic_rm_ui_display, R.drawable.ic_rm_ui_audio,
+            R.drawable.ic_rm_ui_privacy, R.drawable.ic_rm_ui_wake, R.drawable.ic_rm_ui_advanced};
+
+    private ScrollView[] mScrolls;
+    private int[] mPendingOffsets;
+    private ImageButton mBack;
+    private TextView mToolbarTitle;
+    private int mPage = -1;
+    private boolean mBackRegistered;
+    private Animator mPageAnimation;
+    private FrameLayout mPageHost;
+    private final OnBackInvokedCallback mNavigateBack = () -> navigate(-1);
+
     private LinearLayout newPage(int pad) {
-        LinearLayout p = new LinearLayout(this);
-        p.setOrientation(LinearLayout.VERTICAL);
-        p.setPadding(pad, pad, pad, pad);
-        return p;
+        LinearLayout page = mUi.column();
+        page.setPadding(pad, dp(8), pad, pad);
+        page.setLayoutParams(new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+        return page;
     }
 
-    /**
-     * Framework-only tab container (no androidx): a horizontally scrollable tab
-     * strip on top and one ScrollView per page in a FrameLayout, one visible at
-     * a time. Selected tab is accented + underlined.
-     */
-    private View buildTabbedRoot(final String[] titles, final LinearLayout[] pages) {
-        final int n = pages.length;
-        final int accent = accentColor();
-        final int dim = 0x99888888;
-
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        // Keep the tab strip out from under the status bar and the last rows out from
-        // under the nav bar. Prefer live insets (correct with cutouts/gesture nav);
-        // fall back to the framework dimens. Without this the tab strip rendered under
-        // the status bar and its taps were swallowed by it.
-        col.setPadding(0, statusBarPx(), 0, navBarPx());
-        col.setOnApplyWindowInsetsListener((v, insets) -> {
-            android.graphics.Insets sb =
-                    insets.getInsets(android.view.WindowInsets.Type.systemBars());
-            v.setPadding(sb.left, sb.top, sb.right, sb.bottom);
+    /** Remixer's hub and section model. All original pages are built and attached
+     * once, including hidden ones, so their existing views/listeners remain alive. */
+    private View buildHub(LinearLayout[] pages) {
+        LinearLayout shell = mUi.column();
+        shell.setBackgroundColor(mUi.surface);
+        shell.setPadding(0, statusBarPx(), 0, navBarPx());
+        shell.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets safe = insets.getInsets(
+                    android.view.WindowInsets.Type.systemBars()
+                            | android.view.WindowInsets.Type.displayCutout());
+            v.setPadding(safe.left, safe.top, safe.right, safe.bottom);
             return insets;
         });
 
-        final FrameLayout host = new FrameLayout(this);
-        final ScrollView[] scrolls = new ScrollView[n];
-        for (int i = 0; i < n; i++) {
-            ScrollView sv = new ScrollView(this);
-            sv.addView(pages[i]);
-            sv.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
-            scrolls[i] = sv;
-            host.addView(sv, new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT));
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setPadding(dp(8), 0, dp(16), 0);
+        toolbar.setMinimumHeight(dp(56));
+        mBack = new ImageButton(this);
+        mBack.setImageResource(R.drawable.ic_rm_ui_back);
+        mBack.setColorFilter(mUi.text);
+        mBack.setBackground(mUi.pressable(mUi.shape(Color.TRANSPARENT, 24, 0, 0),
+                24, (mUi.text & 0x00ffffff) | 0x20000000));
+        mBack.setContentDescription("Back");
+        mBack.setOnClickListener(v -> {
+            if (mPage == -1) finish(); else navigate(-1);
+        });
+        toolbar.addView(mBack, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        mToolbarTitle = mUi.label(getString(R.string.app_name), 20, mUi.text, true);
+        toolbar.addView(mToolbarTitle, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        shell.addView(toolbar);
+
+        FrameLayout host = new FrameLayout(this) {
+            @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+                return mPageAnimation != null || super.onInterceptTouchEvent(event);
+            }
+        };
+        mPageHost = host;
+        mScrolls = new ScrollView[pages.length + 1];
+        LinearLayout home = newPage(dp(16));
+        home.addView(mUi.banner(getString(R.string.app_name),
+                "Device hardware and behavior", R.drawable.ic_rm_ui_controls));
+        mUi.section(home, "Hardware controls");
+        final android.content.res.Configuration config = getResources().getConfiguration();
+        final int columns = config.screenWidthDp >= 340 && config.fontScale <= 1.25f ? 2 : 1;
+        LinearLayout row = null;
+        for (int i = 0; i < pages.length; i++) {
+            if (i % columns == 0) {
+                row = new LinearLayout(this);
+                row.setBaselineAligned(false);
+                LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rp.bottomMargin = dp(10);
+                home.addView(row, rp);
+            }
+            final int index = i;
+            View tile = mUi.category(PAGE_TITLES[i], PAGE_SUMMARIES[i],
+                    PAGE_ICONS[i], () -> navigate(index));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+            if (i % columns != 0) lp.setMarginStart(dp(10));
+            // An unpaired last card is full-width, like Remixer's wide cards.
+            row.addView(tile, lp);
         }
+        addPage(host, home, 0);
+        for (int i = 0; i < pages.length; i++) {
+            pages[i].addView(mUi.banner(PAGE_TITLES[i], PAGE_SUMMARIES[i], PAGE_ICONS[i]), 0);
+            addPage(host, pages[i], i + 1);
+        }
+        shell.addView(host, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        navigate(-1);
+        return shell;
+    }
 
-        // Equal-width tab strip: all tabs always visible (no horizontal scroll), so
-        // none can hide off-screen.
-        final LinearLayout tabs = new LinearLayout(this);
-        tabs.setOrientation(LinearLayout.HORIZONTAL);
+    private void addPage(FrameLayout host, LinearLayout content, int index) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(mUi.surface);
+        scroll.setClipToPadding(false);
+        scroll.setVisibility(View.GONE);
+        scroll.addView(content);
+        host.addView(scroll, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        mScrolls[index] = scroll;
+    }
 
-        final TextView[] tv = new TextView[n];
-        final View[] under = new View[n];
-        for (int i = 0; i < n; i++) {
-            final int idx = i;
-            LinearLayout cell = new LinearLayout(this);
-            cell.setOrientation(LinearLayout.VERTICAL);
-            cell.setPadding(dp(2), dp(12), dp(2), 0);
+    private void navigate(int page) { navigate(page, true); }
 
-            TextView t = new TextView(this);
-            t.setText(titles[i]);
-            t.setAllCaps(true);
-            t.setMaxLines(1);
-            t.setGravity(Gravity.CENTER);
-            // Seven equal-width cells on a 1216px panel leave ~57dp each, which is not enough for
-            // "LIGHTING"/"CONTROLS" at a fixed 12sp: the label was clipped mid-word ("LIGHTIN",
-            // "CONTRO"). Autosize shrinks only the labels that need it, so the short ones keep
-            // the full size. setTextSize() is ignored once autosizing is on, hence it is gone.
-            t.setAutoSizeTextTypeUniformWithConfiguration(8, 12, 1, TypedValue.COMPLEX_UNIT_SP);
-            // MATCH_PARENT, not the default WRAP_CONTENT: autosizing shrinks text to fit the
-            // view's own width, and a WRAP_CONTENT label is measured at its desired width, so it
-            // would never shrink and the clipping would survive the fix.
-            t.setLayoutParams(new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-            t.setTextColor(i == 0 ? accent : dim);
-            t.setTypeface(null, i == 0 ? android.graphics.Typeface.BOLD
-                                       : android.graphics.Typeface.NORMAL);
-            tv[i] = t;
-            cell.addView(t);
-
-            View u = new View(this);
-            LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(3));
-            ulp.topMargin = dp(10);
-            u.setLayoutParams(ulp);
-            u.setBackgroundColor(i == 0 ? accent : 0x00000000);
-            under[i] = u;
-            cell.addView(u);
-
-            cell.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) {
-                    for (int k = 0; k < n; k++) {
-                        scrolls[k].setVisibility(k == idx ? View.VISIBLE : View.GONE);
-                        tv[k].setTextColor(k == idx ? accent : dim);
-                        tv[k].setTypeface(null, k == idx ? android.graphics.Typeface.BOLD
-                                                         : android.graphics.Typeface.NORMAL);
-                        under[k].setBackgroundColor(k == idx ? accent : 0x00000000);
+    /** Use the same renderer and settings as the pinned RR17 framework/Animation Studio.
+     * A page transition never changes a property, restarts a hardware service, or rewrites
+     * the user's global animation preferences. Only these ScrollViews participate. */
+    private void navigate(int page, boolean animate) {
+        if (mScrolls == null) return;
+        cancelPageAnimation();
+        final int old = mPage;
+        mPage = page >= 0 && page < PAGE_TITLES.length ? page : -1;
+        final int target = mPage;
+        final ScrollView incoming = mScrolls[target + 1];
+        final ScrollView outgoing = mScrolls[old + 1];
+        final boolean opening = target != -1;
+        final int user = UserHandle.myUserId();
+        final int style = animate && old != target && mPageHost.isAttachedToWindow()
+                && mPageHost.getWidth() > 0 && ValueAnimator.areAnimatorsEnabled()
+                && Settings.Global.getFloat(getContentResolver(),
+                        Settings.Global.TRANSITION_ANIMATION_SCALE, 1f) > 0f
+                ? RrAnimationStyle.style(this, RrAnimationStyle.windowKey(opening), user)
+                : RrAnimationStyle.DEFAULT;
+        if (style == RrAnimationStyle.DEFAULT) {
+            showOnlyCurrentPage();
+        } else {
+            // Pixel Dissolve and Fracture destroy the outgoing page even on an opening,
+            // exactly as the shared framework does; other enter effects reveal the target.
+            final boolean enter = opening && !RrAnimationStyle.destroysOutgoingWindow(style);
+            final ScrollView animated = enter ? incoming : outgoing;
+            for (ScrollView scroll : mScrolls) {
+                scroll.setVisibility(scroll == incoming || scroll == outgoing
+                        ? View.VISIBLE : View.GONE);
+                scroll.setImportantForAccessibility(scroll == incoming
+                        ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                        : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            }
+            (enter ? outgoing : incoming).bringToFront();
+            animated.bringToFront();
+            if (enter) animated.setAlpha(0f);
+            final int speed = RrAnimationStyle.speed(this, RrAnimationStyle.WINDOW_SPEED, user);
+            try {
+                Animator animator = RrAnimationStyle.viewAnimator(animated, style, enter,
+                        RrAnimationStyle.duration(RrAnimationStyle.WINDOW_DURATION_MS, speed),
+                        mPageHost.getHeight() * .20f);
+                mPageAnimation = animator;
+                animator.addListener(new AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(Animator finished) {
+                        if (mPageAnimation != finished) return;
+                        mPageAnimation = null;
+                        showOnlyCurrentPage();
                     }
-                }
-            });
-            tabs.addView(cell, new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                });
+                animator.start();
+            } catch (RuntimeException failure) {
+                // A UI effect must never leave a control invisible or disabled.
+                cancelPageAnimation();
+                showOnlyCurrentPage();
+            }
         }
+        if (mPendingOffsets != null && mPendingOffsets[target + 1] >= 0) {
+            final int y = mPendingOffsets[target + 1];
+            mPendingOffsets[target + 1] = -1;
+            incoming.post(() -> incoming.scrollTo(0, y));
+        }
+        mToolbarTitle.setText(target == -1 ? getString(R.string.app_name) : PAGE_TITLES[target]);
+        if (target != -1 && !mBackRegistered) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, mNavigateBack);
+            mBackRegistered = true;
+        } else if (target == -1 && mBackRegistered) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(mNavigateBack);
+            mBackRegistered = false;
+        }
+    }
 
-        View divider = new View(this);
-        divider.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 1));
-        divider.setBackgroundColor(0x22888888);
+    private void cancelPageAnimation() {
+        if (mPageAnimation != null) {
+            Animator old = mPageAnimation;
+            mPageAnimation = null;
+            old.cancel();
+        }
+        showOnlyCurrentPage();
+    }
 
-        col.addView(tabs, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        col.addView(divider);
-        col.addView(host, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        return col;
+    private void showOnlyCurrentPage() {
+        if (mScrolls == null) return;
+        for (int i = 0; i < mScrolls.length; i++) {
+            ScrollView scroll = mScrolls[i];
+            scroll.setRenderEffect(null);
+            RrAnimationStyle.applyViewProgress(scroll, RrAnimationStyle.FADE, 1f, true, 0f);
+            scroll.setVisibility(i == mPage + 1 ? View.VISIBLE : View.GONE);
+            scroll.setImportantForAccessibility(i == mPage + 1
+                    ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                    : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (mPage != -1) navigate(-1); else super.onBackPressed();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("rm_hub_page", mPage);
+        if (mScrolls != null) {
+            int[] positions = new int[mScrolls.length];
+            for (int i = 0; i < mScrolls.length; i++) {
+                positions[i] = mPendingOffsets != null && mPendingOffsets[i] >= 0
+                        ? mPendingOffsets[i] : mScrolls[i].getScrollY();
+            }
+            out.putIntArray("rm_hub_scroll", positions);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        cancelPageAnimation();
+        if (mBackRegistered) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(mNavigateBack);
+            mBackRegistered = false;
+        }
+        super.onDestroy();
     }
 
     // ---------- external display: persistent caps ----------
@@ -519,7 +675,7 @@ public class SettingsActivity extends Activity {
         }
         sp.setOnItemSelectedListener(null);   // adapter swap fires a selection; not a user act
         sp.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item, labels));
+                R.layout.rm_ui_choice_item, labels));
         sp.setSelection(indexOf(values, cur), false);
         sp.setOnItemSelectedListener(new SimpleSel() {
             public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
@@ -570,7 +726,7 @@ public class SettingsActivity extends Activity {
         }
         sp.setOnItemSelectedListener(null);
         sp.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item, labels));
+                R.layout.rm_ui_choice_item, labels));
         sp.setSelection(indexOf(values, cur), false);
         sp.setOnItemSelectedListener(new SimpleSel() {
             public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
@@ -584,7 +740,7 @@ public class SettingsActivity extends Activity {
 
     private Spinner capRow(LinearLayout page, String title) {
         LinearLayout row = labelledRow(page, title);
-        Spinner sp = new Spinner(this);
+        Spinner sp = mUi.choice();
         row.addView(sp);
         return sp;
     }
@@ -596,12 +752,12 @@ public class SettingsActivity extends Activity {
         populateFromSink();
 
         LinearLayout applyRow = labelledRow(page, "Apply to the connected screen");
-        Button apply = new Button(this);
+        Button apply = mUi.button();
         apply.setText("Apply now");
         apply.setOnClickListener(v -> applyDpCaps());
         applyRow.addView(apply);
 
-        mDpHint = new TextView(this);
+        mDpHint = mUi.bodyText();
         mDpHint.setTextSize(12);
         mDpHint.setAlpha(0.7f);
         mDpHint.setPadding(0, 0, 0, dp(8));
@@ -609,7 +765,7 @@ public class SettingsActivity extends Activity {
         refreshDpHint(null);
 
         LinearLayout fixRow = labelledRow(page, "Screen lit but black after plugging in?");
-        Button fix = new Button(this);
+        Button fix = mUi.button();
         fix.setText("Fix");
         fix.setOnClickListener(v -> kickDp());
         fixRow.addView(fix);
@@ -627,7 +783,7 @@ public class SettingsActivity extends Activity {
         fillDensity(mDensitySpinner);
 
         LinearLayout sizeRow = labelledRow(page, "Fine-tune per monitor in Settings");
-        Button size = new Button(this);
+        Button size = mUi.button();
         size.setText("Open");
         size.setOnClickListener(v -> openExternalDisplaySettings());
         sizeRow.addView(size);
@@ -642,7 +798,7 @@ public class SettingsActivity extends Activity {
                 + "here again puts it back in charge. Auto uses the ROM default.");
 
         LinearLayout padRow = labelledRow(page, "Use the phone as a touchpad");
-        Button pad = new Button(this);
+        Button pad = mUi.button();
         pad.setText("Start");
         pad.setOnClickListener(v -> {
             if (TouchpadActivity.externalDisplayId(this) == android.view.Display.INVALID_DISPLAY) {
@@ -653,7 +809,7 @@ public class SettingsActivity extends Activity {
         });
         padRow.addView(pad);
         LinearLayout monRow = labelledRow(page, "Monitor only (phone screen off, external screen stays on)");
-        Button mon = new Button(this);
+        Button mon = mUi.button();
         mon.setText("Start");
         mon.setOnClickListener(v -> {
             if (TouchpadActivity.externalDisplayId(this) == android.view.Display.INVALID_DISPLAY) {
@@ -683,7 +839,7 @@ public class SettingsActivity extends Activity {
         try { cur = Integer.parseInt(Prop.get(TouchpadActivity.PROP_SPEED, "5").trim()); } catch (NumberFormatException ignored) {}
         cur = Math.max(1, Math.min(10, cur));
         sp.setOnItemSelectedListener(null);
-        sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels));
+        sp.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item, labels));
         sp.setSelection(cur - 1, false);
         sp.setOnItemSelectedListener(new SimpleSel() {
             public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
@@ -713,7 +869,7 @@ public class SettingsActivity extends Activity {
         }
         sp.setOnItemSelectedListener(null);
         sp.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item, labels));
+                R.layout.rm_ui_choice_item, labels));
         sp.setSelection(indexOf(values, cur), false);
         sp.setOnItemSelectedListener(new SimpleSel() {
             public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
@@ -802,6 +958,11 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        RmControlUi current = new RmControlUi(this);
+        if (!mUi.samePalette(current)) {
+            recreate();
+            return;
+        }
         if (mDpHint != null) {
             final ExternalDisplay.Result r = ExternalDisplay.apply(this, false);
             refreshDpHint(r);
@@ -816,17 +977,9 @@ public class SettingsActivity extends Activity {
     /**
      * Section-header colour taken from the theme, not hardcoded.
      *
-     * The app used a fixed #8AB4F8 while it was pinned to a light-only theme. Now that it follows
-     * the system day/night setting, a fixed light-blue would be low-contrast on the light
-     * background, so resolve the theme's own accent and fall back to the old value.
+     * Remixer-derived system palette; no fixed brand or fallback accent.
      */
-    private int accentColor() {
-        final android.util.TypedValue tv = new android.util.TypedValue();
-        if (getTheme().resolveAttribute(android.R.attr.colorAccent, tv, true) && tv.data != 0) {
-            return tv.data;
-        }
-        return 0xFF8AB4F8;
-    }
+    private int accentColor() { return mUi.accent; }
 
     // ---------- section header ----------
     private static String[] concat(String[] a, String[] b) {
@@ -860,7 +1013,7 @@ public class SettingsActivity extends Activity {
                 + "even mid-game.");
 
         LinearLayout row = labelledRow(root, "Enable for listed games");
-        final Switch main = new Switch(this);
+        final Switch main = mUi.toggle();
         main.setChecked(Prop.getBool(GamePostProcessing.PROP_ENABLED, GamePostProcessing.DEF_ENABLED));
         row.addView(main);
 
@@ -874,7 +1027,7 @@ public class SettingsActivity extends Activity {
             note(root, "Supported and installed on this phone: " + String.join(", ", have) + ".");
         }
         LinearLayout listRow = labelledRow(root, "All supported games");
-        Button show = new Button(this);
+        Button show = mUi.button();
         show.setText("Show " + list.size());
         show.setOnClickListener(v -> showGppList(list));
         listRow.addView(show);
@@ -885,7 +1038,7 @@ public class SettingsActivity extends Activity {
         root.addView(box);
 
         LinearLayout interpRow = labelledRow(box, "Frame interpolation");
-        Switch interp = new Switch(this);
+        Switch interp = mUi.toggle();
         interp.setChecked(Prop.getBool(GamePostProcessing.PROP_INTERP, GamePostProcessing.DEF_INTERP));
         interp.setOnCheckedChangeListener((v, on) -> {
             Prop.set(GamePostProcessing.PROP_INTERP, on ? "1" : "0");
@@ -896,8 +1049,8 @@ public class SettingsActivity extends Activity {
                 + "game draws. Adds about one frame of input latency.");
 
         LinearLayout upRow = labelledRow(box, "Super-resolution");
-        final Spinner up = new Spinner(this);
-        up.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
+        final Spinner up = mUi.choice();
+        up.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item,
                 GPP_UPSCALE_NAMES));
         up.setSelection(clamp(parseInt(Prop.get(GamePostProcessing.PROP_UPSCALE,
                 Integer.toString(GamePostProcessing.DEF_UPSCALE)), GamePostProcessing.DEF_UPSCALE), 0, 2));
@@ -912,7 +1065,7 @@ public class SettingsActivity extends Activity {
                 + "Only kicks in when the game's own resolution is below 1080 x 2400.");
 
         LinearLayout perRow = labelledRow(box, "Per-game switches");
-        Button per = new Button(this);
+        Button per = mUi.button();
         per.setText("Edit");
         per.setOnClickListener(v -> showGppPerGame());
         perRow.addView(per);
@@ -922,7 +1075,7 @@ public class SettingsActivity extends Activity {
                 + "it also applies mid-game.");
 
         LinearLayout allRow = labelledRow(box, "Try it on every game");
-        Switch all = new Switch(this);
+        Switch all = mUi.toggle();
         all.setChecked(Prop.getBool(GamePostProcessing.PROP_ALLGAME, GamePostProcessing.DEF_ALLGAME));
         all.setOnCheckedChangeListener((v, on) -> {
             Prop.set(GamePostProcessing.PROP_ALLGAME, on ? "1" : "0");
@@ -972,14 +1125,14 @@ public class SettingsActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(pad, dp(8), pad, 0);
 
-        final TextView intro = new TextView(this);
+        final TextView intro = mUi.bodyText();
         intro.setText("Qualcomm's list for this chip. Per game: in-between frames, upscale, or "
                 + "both. " + named.size() + " store titles first, then " + other.size()
                 + " Chinese-store builds by package.");
         intro.setTextSize(13);
         box.addView(intro);
 
-        final android.widget.EditText search = new android.widget.EditText(this);
+        final android.widget.EditText search = mUi.searchField();
         search.setHint("Search name or package");
         search.setSingleLine(true);
         search.setInputType(android.text.InputType.TYPE_CLASS_TEXT
@@ -987,8 +1140,8 @@ public class SettingsActivity extends Activity {
         box.addView(search);
 
         final ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_list_item_1, new java.util.ArrayList<>(all));
-        final android.widget.ListView lv = new android.widget.ListView(this);
+                R.layout.rm_ui_list_item, new java.util.ArrayList<>(all));
+        final android.widget.ListView lv = mUi.list();
         lv.setAdapter(adapter);
         lv.setTextFilterEnabled(false);
         // Fixed height: a weight-1 child collapses inside a wrap-content dialog.
@@ -1013,7 +1166,7 @@ public class SettingsActivity extends Activity {
         final StringBuilder sb = new StringBuilder();
         for (String n : all) sb.append(n.replace('\n', ' ')).append('\n');
         final String plain = sb.toString();
-        new android.app.AlertDialog.Builder(this)
+        mUi.dialog()
                 .setTitle("Supported games (" + list.size() + ")")
                 .setView(box)
                 .setPositiveButton(android.R.string.ok, null)
@@ -1053,7 +1206,7 @@ public class SettingsActivity extends Activity {
         final LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(pad, dp(8), pad, 0);
-        final TextView intro = new TextView(this);
+        final TextView intro = mUi.bodyText();
         intro.setText(rows.isEmpty()
                 ? "No supported game is installed. Add an app below to try the NPU on it."
                 : (allgame ? "\"Try it on every game\" is on, so anything not switched off "
@@ -1069,7 +1222,7 @@ public class SettingsActivity extends Activity {
             final boolean listed = GamePostProcessing.isListed(pkg);
             LinearLayout row = labelledRow(list, r.getKey());
             ((TextView) row.getChildAt(0)).setTextSize(14);
-            final Switch sw = new Switch(this);
+            final Switch sw = mUi.toggle();
             final Boolean d = GamePostProcessing.decide(this, pkg);
             sw.setChecked(d != null && d);
             sw.setOnCheckedChangeListener((v, on) -> {
@@ -1085,7 +1238,7 @@ public class SettingsActivity extends Activity {
         box.addView(sv, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(rows.isEmpty() ? 0 : 360)));
 
-        new android.app.AlertDialog.Builder(this)
+        mUi.dialog()
                 .setTitle("Per-game switches")
                 .setView(box)
                 .setPositiveButton(android.R.string.ok, null)
@@ -1119,15 +1272,15 @@ public class SettingsActivity extends Activity {
         final LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(pad, dp(8), pad, 0);
-        final android.widget.EditText search = new android.widget.EditText(this);
+        final android.widget.EditText search = mUi.searchField();
         search.setHint("Search name or package");
         search.setSingleLine(true);
         search.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         box.addView(search);
         final ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_list_item_1, new java.util.ArrayList<>(all));
-        final android.widget.ListView lv = new android.widget.ListView(this);
+                R.layout.rm_ui_list_item, new java.util.ArrayList<>(all));
+        final android.widget.ListView lv = mUi.list();
         lv.setAdapter(adapter);
         box.addView(lv, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(420)));
@@ -1143,7 +1296,7 @@ public class SettingsActivity extends Activity {
                 adapter.notifyDataSetChanged();
             }
         });
-        final android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this)
+        final android.app.AlertDialog dlg = mUi.dialog()
                 .setTitle("Add an app")
                 .setView(box)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -1165,14 +1318,7 @@ public class SettingsActivity extends Activity {
         return new java.util.ArrayList<>(out);
     }
 
-    private void header(LinearLayout root, String text) {
-        TextView h = new TextView(this);
-        h.setText(text.toUpperCase());
-        h.setTextSize(13);
-        h.setTextColor(accentColor());
-        h.setPadding(0, dp(20), 0, dp(6));
-        root.addView(h);
-    }
+    private void header(LinearLayout root, String text) { mUi.section(root, text); }
 
     // ---------- level spinner row (fan/pump) ----------
     // ---------- GPU profile while gaming ----------
@@ -1213,18 +1359,18 @@ public class SettingsActivity extends Activity {
 
     private void gpuProfileRow(LinearLayout root) {
         LinearLayout row = labelledRow(root, "GPU profile while gaming");
-        final Spinner sp = new Spinner(this);
-        sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
+        final Spinner sp = mUi.choice();
+        sp.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item,
                 GPU_PROFILE_NAMES));
 
-        final TextView desc = new TextView(this);
+        final TextView desc = mUi.bodyText();
         desc.setTextSize(12);
         desc.setAlpha(0.7f);
         desc.setPadding(0, 0, 0, dp(4));
 
-        final TextView warn = new TextView(this);
+        final TextView warn = mUi.bodyText();
         warn.setTextSize(12);
-        warn.setTextColor(Color.parseColor("#FFB4A9"));
+        warn.setTextColor(getColor(mUi.night ? android.R.color.system_error_200 : android.R.color.system_error_600));
         warn.setText(GPU_ULTIMATE_WARNING);
         warn.setPadding(0, 0, 0, dp(8));
         warn.setVisibility(View.GONE);
@@ -1251,7 +1397,7 @@ public class SettingsActivity extends Activity {
         // The profile only decides WHAT the floor is -- GameSpace decides WHEN it applies.
         // Nothing else surfaces that, so a user can pick a profile here and have it silently
         // never engage. Say so, and name the games we can see that would need adding.
-        final TextView gs = new TextView(this);
+        final TextView gs = mUi.bodyText();
         gs.setTextSize(12);
         gs.setPadding(0, 0, 0, dp(10));
         gs.setText(gameSpaceStatus());
@@ -1332,7 +1478,7 @@ public class SettingsActivity extends Activity {
     private static final int RKP_KEY_ID = 452436;
 
     private void rkpRow(LinearLayout root) {
-        final TextView status = new TextView(this);
+        final TextView status = mUi.bodyText();
         status.setTextSize(12);
         status.setAlpha(0.7f);
         status.setPadding(0, 0, 0, dp(8));
@@ -1340,12 +1486,12 @@ public class SettingsActivity extends Activity {
         // The switch, not a bare button: RKP has an ongoing cost (rkpdapp wakes the phone daily to
         // top up its key pool), so it must be something the user can turn back off.
         LinearLayout swRow = labelledRow(root, "Remote key provisioning");
-        final Switch sw = new Switch(this);
+        final Switch sw = mUi.toggle();
         sw.setChecked(Rkp.isEnabled());
         swRow.addView(sw);
 
         LinearLayout row = labelledRow(root, "Attestation keys");
-        final Button go = new Button(this);
+        final Button go = mUi.button();
         go.setText("Re-provision");
         row.addView(go);
         root.addView(status);
@@ -1530,7 +1676,7 @@ public class SettingsActivity extends Activity {
             public void run() {
                 status.setText(msg);
                 go.setEnabled(true);
-                new android.app.AlertDialog.Builder(SettingsActivity.this)
+                mUi.dialogFromActivity()
                         .setTitle("Attestation keys")
                         .setMessage(msg)
                         .setPositiveButton(android.R.string.ok, null)
@@ -1563,8 +1709,8 @@ public class SettingsActivity extends Activity {
         final String[] names  = {"Off", "Auto", "1", "2", "3", "4", "5"};
 
         LinearLayout row = labelledRow(root, title);
-        Spinner sp = new Spinner(this);
-        sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
+        Spinner sp = mUi.choice();
+        sp.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item, names));
         final int lvl = clamp(parseInt(Prop.get(levelKey, "0"), 0), 0, 5);
         sp.setSelection(Prop.getBool(autoKey, true) ? 1 : (lvl == 0 ? 0 : lvl + 1));
         sp.setOnItemSelectedListener(new SimpleSel() {
@@ -1586,12 +1732,12 @@ public class SettingsActivity extends Activity {
     private void triggerBuzzRow(LinearLayout root) {
         final String key = "persist.sys.rm.trig_haptic";
         final int min = 5, max = 60;
-        final TextView label = new TextView(this);
+        final TextView label = mUi.bodyText();
         label.setTextSize(13);
         final int cur = clamp(parseInt(Prop.get(key, "0"), 0), 0, max);
         label.setText(buzzLabel(cur));
         root.addView(label);
-        SeekBar bar = new SeekBar(this);
+        SeekBar bar = mUi.slider();
         bar.setMax(max);
         bar.setProgress(cur);
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -1632,8 +1778,8 @@ public class SettingsActivity extends Activity {
     private void chargeFanLevelRow(LinearLayout root, String title) {
         final String[] names = {"Off", "Auto", "1", "2", "3", "4", "5"};
         LinearLayout row = labelledRow(root, title);
-        Spinner sp = new Spinner(this);
-        sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
+        Spinner sp = mUi.choice();
+        sp.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item, names));
         final String cur = Prop.get(ChargeCooling.PROP_FAN_LEVEL, ChargeCooling.FAN_AUTO).trim();
         if (ChargeCooling.FAN_AUTO.equals(cur)) {
             sp.setSelection(1);
@@ -1666,8 +1812,8 @@ public class SettingsActivity extends Activity {
         final String key = "persist.sys.rm.gamecool.fan";
         final String[] names = {"Off", "Auto", "1", "2", "3", "4", "5"};
         LinearLayout row = labelledRow(root, title);
-        Spinner sp = new Spinner(this);
-        sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
+        Spinner sp = mUi.choice();
+        sp.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item, names));
         final String cur = Prop.get(key, ChargeCooling.FAN_AUTO).trim();
         if (ChargeCooling.FAN_AUTO.equals(cur)) {
             sp.setSelection(1);
@@ -1687,8 +1833,8 @@ public class SettingsActivity extends Activity {
 
     private void levelRow(LinearLayout root, String title, final String key, String[] names, boolean bumpRev) {
         LinearLayout row = labelledRow(root, title);
-        Spinner sp = new Spinner(this);
-        sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
+        Spinner sp = mUi.choice();
+        sp.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item, names));
         sp.setSelection(clamp(parseInt(Prop.get(key, "0"), 0), 0, names.length - 1));
         sp.setOnItemSelectedListener(new SimpleSel() {
             public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
@@ -1702,7 +1848,7 @@ public class SettingsActivity extends Activity {
     // ---------- RGB zone: effect + color spinners -> "0x[POS][EEE][CCC]" ----------
     // vendor_init (redmagic_hw_arm.rc) writes this value to the aw22xxx effect node.
     private void ledZone(LinearLayout root, String title, final String key, final int position) {
-        TextView t = new TextView(this); t.setTextSize(15); t.setText(title);
+        TextView t = mUi.bodyText(); t.setTextSize(15); t.setText(title);
         t.setPadding(0, dp(8), 0, 0);
         root.addView(t);
 
@@ -1717,14 +1863,14 @@ public class SettingsActivity extends Activity {
                                  parseInt(v.substring(6, 9), 1)), 0, colNamesLen(position) - 1);
         }
 
-        final Spinner fx = new Spinner(this);
-        fx.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, FX_NAMES));
+        final Spinner fx = mUi.choice();
+        fx.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item, FX_NAMES));
         fx.setSelection(fxIdx);
         final boolean hasRgb = (position == 3);        // RGB presets ship for the fan ring only
         final String[] colNames = hasRgb ? concat(COL_NAMES, RGB_NAMES) : COL_NAMES;
         final int[]    colVals  = hasRgb ? concat(COL_VALS,  RGB_VALS)  : COL_VALS;
-        final Spinner col = new Spinner(this);
-        col.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, colNames));
+        final Spinner col = mUi.choice();
+        col.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item, colNames));
         col.setSelection(colIdx);
 
         SimpleSel apply = new SimpleSel() {
@@ -1769,8 +1915,8 @@ public class SettingsActivity extends Activity {
                                 SliderWatcher.MODE_KEYCODE};
 
         LinearLayout modeRow = labelledRow(root, "Slider action");
-        final Spinner mode = new Spinner(this);
-        mode.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, modeNames));
+        final Spinner mode = mUi.choice();
+        mode.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item, modeNames));
         mode.setSelection(clamp(idxOf(modeVals, parseInt(Prop.get(SliderWatcher.PROP_MODE, "0"), 0)),
                                 0, modeNames.length - 1));
         modeRow.addView(mode, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -1795,8 +1941,8 @@ public class SettingsActivity extends Activity {
         }
 
         final LinearLayout appRow = labelledRow(root, "App to launch");
-        final Spinner app = new Spinner(this);
-        app.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
+        final Spinner app = mUi.choice();
+        app.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item,
                 labels.isEmpty() ? new String[]{"(no apps found)"} : labels.toArray(new String[0])));
         int cur = pkgs.indexOf(Prop.get(SliderWatcher.PROP_APP, ""));
         if (cur >= 0) app.setSelection(cur);
@@ -1841,12 +1987,12 @@ public class SettingsActivity extends Activity {
     // ---------- haptics: intensity + test ----------
     private void haptics(LinearLayout root) {
         final String key = "persist.sys.rm.haptic_ms";
-        final TextView label = new TextView(this);
+        final TextView label = mUi.bodyText();
         label.setTextSize(13);
         int cur = parseInt(Prop.get(key, "40"), 40);
         label.setText("Test pulse: " + cur + " ms");
         root.addView(label);
-        SeekBar bar = new SeekBar(this);
+        SeekBar bar = mUi.slider();
         bar.setMax(200);
         bar.setProgress(clamp(cur, 5, 200));
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -1855,7 +2001,7 @@ public class SettingsActivity extends Activity {
             public void onStopTrackingTouch(SeekBar s) { Prop.set(key, Integer.toString(Math.max(5, s.getProgress()))); }
         });
         root.addView(bar);
-        Button test = new Button(this);
+        Button test = mUi.button();
         test.setText("Test buzz");
         test.setOnClickListener(v -> {
             if (Prop.get(key, "").isEmpty()) Prop.set(key, "40");   // ensure duration set for vendor_init
@@ -1878,14 +2024,14 @@ public class SettingsActivity extends Activity {
                 + "background service running that you get nothing from, like a streaming server.");
 
         LinearLayout delayRow = labelledRow(root, "Stop after");
-        final Spinner sp = new Spinner(this);
+        final Spinner sp = mUi.choice();
         final String[] names = new String[BG_STOP_MINUTES.length];
         int sel = 1;
         for (int i = 0; i < BG_STOP_MINUTES.length; i++) {
             names[i] = BG_STOP_MINUTES[i] + " min";
             if (BG_STOP_MINUTES[i] == BackgroundStop.minutes(this)) sel = i;
         }
-        sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
+        sp.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item, names));
         sp.setSelection(sel);
         sp.setOnItemSelectedListener(new SimpleSel() {
             public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
@@ -1895,7 +2041,7 @@ public class SettingsActivity extends Activity {
         delayRow.addView(sp);
 
         LinearLayout appsRow = labelledRow(root, "Apps");
-        final Button pick = new Button(this);
+        final Button pick = mUi.button();
         pick.setText(backgroundStopSummary());
         pick.setOnClickListener(v -> pickBackgroundStopApps(pick));
         appsRow.addView(pick);
@@ -1936,7 +2082,7 @@ public class SettingsActivity extends Activity {
         final java.util.Set<String> chosen = BackgroundStop.packages(this);
         final boolean[] checked = new boolean[pkgs.length];
         for (int j = 0; j < pkgs.length; j++) checked[j] = chosen.contains(pkgs[j]);
-        new android.app.AlertDialog.Builder(this)
+        mUi.dialog()
                 .setTitle("Stop after leaving")
                 .setMultiChoiceItems(labels, checked, (d, which, on) -> checked[which] = on)
                 .setPositiveButton("OK", (d, w) -> {
@@ -1953,20 +2099,20 @@ public class SettingsActivity extends Activity {
 
     private void logCaptureSection(LinearLayout root) {
         LinearLayout row = labelledRow(root, "\"Capture log\" in the power menu");
-        final Switch sw = new Switch(this);
+        final Switch sw = mUi.toggle();
         sw.setChecked(LogCapture.enabled(this));
         sw.setOnCheckedChangeListener((v, on) ->
                 Settings.Secure.putInt(getContentResolver(), LogCapture.SETTING_ENABLED, on ? 1 : 0));
         row.addView(sw);
 
         LinearLayout nowRow = labelledRow(root, "Capture a log now");
-        Button now = new Button(this);
+        Button now = mUi.button();
         now.setText("Capture");
         now.setOnClickListener(v -> LogCapture.captureAsync(this, null));
         nowRow.addView(now);
 
         LinearLayout clearRow = labelledRow(root, "Clear logs now");
-        Button clear = new Button(this);
+        Button clear = mUi.button();
         clear.setText("Clear");
         clear.setOnClickListener(v -> {
             LogCapture.clearAll(this);
@@ -1984,7 +2130,7 @@ public class SettingsActivity extends Activity {
                 + "names, notification text and similar \u2014 look through one before posting it publicly.");
 
         LinearLayout keep = labelledRow(root, "Keep logs on storage (for bug reports)");
-        final Switch ks = new Switch(this);
+        final Switch ks = mUi.toggle();
         ks.setChecked(LogPersist.enabled());
         ks.setOnCheckedChangeListener((v, on) -> LogPersist.set(on));
         keep.addView(ks);
@@ -2004,9 +2150,9 @@ public class SettingsActivity extends Activity {
                       + "(Global) settings."
                     : "As a secondary user this resets only THIS user's settings; the shared "
                       + "system-wide settings are left alone (owner only)."));
-        final Button reset = new Button(this);
+        final Button reset = mUi.button();
         reset.setText("Reset all settings…");
-        reset.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+        reset.setOnClickListener(v -> mUi.dialog()
                 .setTitle("Reset all settings?")
                 .setMessage("All system settings and UI customisations return to defaults. Your "
                         + "apps, app data, accounts and files are NOT touched. A few changes apply "
@@ -2054,9 +2200,9 @@ public class SettingsActivity extends Activity {
         mBatteryStatsBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(mBatteryStatsBox);
         LinearLayout row = labelledRow(mBatteryStatsBox, "Battery stats refresh");
-        final TextView expl = new TextView(this);
-        Spinner sp = new Spinner(this);
-        sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
+        final TextView expl = mUi.bodyText();
+        Spinner sp = mUi.choice();
+        sp.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item, names));
         sp.setSelection(idxOfValue(vals, Prop.get(key, "6")));
         sp.setOnItemSelectedListener(new SimpleSel() {
             @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
@@ -2091,7 +2237,7 @@ public class SettingsActivity extends Activity {
     private void homeClockRows(LinearLayout root) {
         final android.content.ContentResolver cr = getContentResolver();
         LinearLayout zoneRow = labelledRow(root, "Home time zone");
-        final android.widget.Button zone = new android.widget.Button(this);
+        final android.widget.Button zone = mUi.fullButton();
         final Runnable label = () -> {
             java.util.TimeZone tz = HomeClockWidget.homeZone(this);
             zone.setText(tz == null ? "Off" : HomeClockWidget.cityName(tz));
@@ -2117,7 +2263,7 @@ public class SettingsActivity extends Activity {
                         "  (GMT%s%d:%02d)", mins < 0 ? "-" : "+", Math.abs(mins) / 60,
                         Math.abs(mins) % 60);
             }
-            new android.app.AlertDialog.Builder(this)
+            mUi.dialog()
                     .setTitle("Home time zone")
                     .setItems(names, (d, which) -> {
                         android.provider.Settings.Secure.putString(cr, HomeClockWidget.KEY_TZ,
@@ -2145,7 +2291,7 @@ public class SettingsActivity extends Activity {
         final android.content.ContentResolver cr = getContentResolver();
         final android.content.pm.PackageManager pm = getPackageManager();
         LinearLayout row = labelledRow(root, "Double-press power opens");
-        final android.widget.Button pick = new android.widget.Button(this);
+        final android.widget.Button pick = mUi.fullButton();
         final Runnable label = () -> {
             String pkg = android.provider.Settings.Secure.getString(cr, KEY_CAMERA_GESTURE_PKG);
             if (android.text.TextUtils.isEmpty(pkg)) pkg = STOCK_CAMERA;
@@ -2170,7 +2316,7 @@ public class SettingsActivity extends Activity {
                 pkgs.add(p);
                 names.add(ri.loadLabel(pm) + (STOCK_CAMERA.equals(p) ? " (stock)" : ""));
             }
-            new android.app.AlertDialog.Builder(this)
+            mUi.dialog()
                     .setTitle("Double-press power opens")
                     .setItems(names.toArray(new CharSequence[0]), (d, which) -> {
                         String p = pkgs.get(which);
@@ -2190,7 +2336,7 @@ public class SettingsActivity extends Activity {
 
     private void secureSwitch(LinearLayout root, String title, final String key, boolean def) {
         LinearLayout row = labelledRow(root, title);
-        Switch sw = new Switch(this);
+        Switch sw = mUi.toggle();
         sw.setChecked(android.provider.Settings.Secure.getInt(getContentResolver(), key,
                 def ? 1 : 0) != 0);
         sw.setOnCheckedChangeListener((v, on) -> android.provider.Settings.Secure.putInt(
@@ -2200,7 +2346,7 @@ public class SettingsActivity extends Activity {
 
     private void desktopRow(LinearLayout root) {
         LinearLayout row = labelledRow(root, "Desktop on the phone screen");
-        final Switch sw = new Switch(this);
+        final Switch sw = mUi.toggle();
         sw.setChecked(DesktopIntegration.isOnDeviceDesktopEnabled(this));
         sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             private boolean mReverting;
@@ -2253,21 +2399,21 @@ public class SettingsActivity extends Activity {
 
     private void otpSmsSection(LinearLayout root) {
         LinearLayout row = labelledRow(root, "Detect verification codes in SMS");
-        final Switch master = new Switch(this);
+        final Switch master = mUi.toggle();
         final boolean masterOn = Settings.Secure.getInt(getContentResolver(), OTP_ENABLED, 1) != 0;
         master.setChecked(masterOn);
         row.addView(master);
 
         final LinearLayout autoRow = labelledRow(root,
                 "Auto-copy the code to the clipboard (keyboard suggests it as the paste value)");
-        final Switch auto = new Switch(this);
+        final Switch auto = mUi.toggle();
         auto.setChecked(Settings.Secure.getInt(getContentResolver(), OTP_AUTOCOPY, 1) != 0);
         auto.setOnCheckedChangeListener((v, on) ->
                 Settings.Secure.putInt(getContentResolver(), OTP_AUTOCOPY, on ? 1 : 0));
         autoRow.addView(auto);
 
         final LinearLayout notifyRow = labelledRow(root, "Also show a RedMagic \"Copy code\" notification");
-        final Switch notify = new Switch(this);
+        final Switch notify = mUi.toggle();
         notify.setChecked(secureOn(OTP_NOTIFY));
         notify.setOnCheckedChangeListener((v, on) ->
                 Settings.Secure.putInt(getContentResolver(), OTP_NOTIFY, on ? 1 : 0));
@@ -2312,14 +2458,14 @@ public class SettingsActivity extends Activity {
             return;
         }
         LinearLayout row = labelledRow(root, "Auto-record VoIP calls");
-        final Switch master = new Switch(this);
+        final Switch master = mUi.toggle();
         master.setChecked(secureOn(VOIPREC_ENABLED));
         master.setOnCheckedChangeListener((v, on) -> {
             if (!on) {
                 Settings.Secure.putInt(getContentResolver(), VOIPREC_ENABLED, 0);
                 return;
             }
-            new android.app.AlertDialog.Builder(this)
+            mUi.dialog()
                     .setTitle("Recording calls")
                     .setMessage("Records both sides of VoIP calls from WhatsApp (and, optionally, "
                             + "other calling apps) and saves them as WAV files in the "
@@ -2342,9 +2488,9 @@ public class SettingsActivity extends Activity {
 
         // Per-app policy: record list, ignore list, and what to do with everything else.
         row = labelledRow(root, "Apps not on either list");
-        final Spinner mode = new Spinner(this);
+        final Spinner mode = mUi.choice();
         mode.setAdapter(new android.widget.ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item,
+                R.layout.rm_ui_choice_item,
                 new String[] { "Don't record", "Ask me on their first call", "Record" }));
         mode.setSelection(clamp(Settings.Secure.getInt(getContentResolver(), VOIPREC_MODE, 1), 0, 2));
         mode.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
@@ -2359,25 +2505,25 @@ public class SettingsActivity extends Activity {
         mVoipRecordList.setOrientation(LinearLayout.VERTICAL);
         mVoipIgnoreList = new LinearLayout(this);
         mVoipIgnoreList.setOrientation(LinearLayout.VERTICAL);
-        TextView h = new TextView(this); h.setTextSize(14); h.setText("Always record");
+        TextView h = mUi.bodyText(); h.setTextSize(14); h.setText("Always record");
         h.setPadding(0, dp(8), 0, 0); root.addView(h);
         root.addView(mVoipRecordList);
-        Button addRec = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        Button addRec = mUi.textButton();
         addRec.setText("Add app to record\u2026"); addRec.setTextColor(accentColor());
         addRec.setOnClickListener(v -> showAppPicker(getPackageManager(),
                 voipList(VOIPREC_ALLOW), pkg -> { voipDecide(pkg, true); rebuildVoipLists(); }));
         root.addView(addRec);
-        h = new TextView(this); h.setTextSize(14); h.setText("Never record");
+        h = mUi.bodyText(); h.setTextSize(14); h.setText("Never record");
         h.setPadding(0, dp(8), 0, 0); root.addView(h);
         root.addView(mVoipIgnoreList);
-        Button addIgn = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        Button addIgn = mUi.textButton();
         addIgn.setText("Add app to ignore\u2026"); addIgn.setTextColor(accentColor());
         addIgn.setOnClickListener(v -> showAppPicker(getPackageManager(),
                 voipList(VOIPREC_DENY), pkg -> { voipDecide(pkg, false); rebuildVoipLists(); }));
         root.addView(addIgn);
         rebuildVoipLists();
 
-        final Button open = new Button(this);
+        final Button open = mUi.button();
         open.setText("Recordings\u2026");
         open.setOnClickListener(v -> {
             try {
@@ -2438,11 +2584,11 @@ public class SettingsActivity extends Activity {
             top.setOrientation(LinearLayout.HORIZONTAL);
             top.setGravity(Gravity.CENTER_VERTICAL);
             top.setPadding(dp(8), dp(2), 0, dp(2));
-            final TextView name = new TextView(this);
+            final TextView name = mUi.bodyText();
             name.setTextSize(15);
             name.setText(PrivacyGuard.label(this, pkg) + (installed ? "" : "  (not installed)"));
             top.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            final Button remove = new Button(this, null, android.R.attr.borderlessButtonStyle);
+            final Button remove = mUi.textButton();
             remove.setText("Remove");
             remove.setTextColor(accentColor());
             remove.setOnClickListener(v -> {
@@ -2473,7 +2619,7 @@ public class SettingsActivity extends Activity {
 
     private void privacySection(LinearLayout root) {
         LinearLayout row = labelledRow(root, "Privacy guard");
-        final Switch master = new Switch(this);
+        final Switch master = mUi.toggle();
         master.setChecked(PrivacyGuard.enabled());
         master.setOnCheckedChangeListener((v, on) -> PrivacyGuard.setEnabled(getApplicationContext(), on));
         row.addView(master);
@@ -2487,7 +2633,7 @@ public class SettingsActivity extends Activity {
                 + "survive reboots and app updates; also on the Privacy guard Quick Settings tile.");
 
         LinearLayout autoRow = labelledRow(root, "Auto-guard newly installed apps");
-        final Switch auto = new Switch(this);
+        final Switch auto = mUi.toggle();
         auto.setChecked(PrivacyGuard.autoEnabled());
         auto.setOnCheckedChangeListener((v, on) -> {
             PrivacyGuard.setAutoEnabled(getApplicationContext(), on);
@@ -2498,7 +2644,7 @@ public class SettingsActivity extends Activity {
                 + "blocked, so a new app gets nothing until you tick what it may use below.");
 
         LinearLayout callRow = labelledRow(root, "Calls just work");
-        final Switch calls = new Switch(this);
+        final Switch calls = mUi.toggle();
         calls.setChecked(PrivacyGuard.callAware());
         calls.setOnCheckedChangeListener((v, on) -> PrivacyGuard.setCallAware(getApplicationContext(), on));
         callRow.addView(calls);
@@ -2509,7 +2655,7 @@ public class SettingsActivity extends Activity {
                 + "in its editor.");
 
         LinearLayout backoffRow = labelledRow(root, "Back off repeated alerts");
-        final Switch backoff = new Switch(this);
+        final Switch backoff = mUi.toggle();
         backoff.setChecked(PrivacyGuard.backoff());
         backoff.setOnCheckedChangeListener((v, on) -> PrivacyGuard.setBackoff(getApplicationContext(), on));
         backoffRow.addView(backoff);
@@ -2517,7 +2663,7 @@ public class SettingsActivity extends Activity {
                 + "background, say) is alerted 5× less often each time: 1 min, 5, 25, ~2 h, "
                 + "then every 6 h. Answering an alert or opening the app resets it.");
 
-        mManageGuarded = new Button(this);
+        mManageGuarded = mUi.button();
         mManageGuarded.setOnClickListener(v -> showGuardedAppsManager(master));
         root.addView(mManageGuarded);
         refreshManageButton();
@@ -2535,7 +2681,7 @@ public class SettingsActivity extends Activity {
 
     private void screenshotSection(LinearLayout root) {
         LinearLayout copyRow = labelledRow(root, "Copy every screenshot to the clipboard");
-        final Switch autoCopy = new Switch(this);
+        final Switch autoCopy = mUi.toggle();
         autoCopy.setChecked(Settings.Secure.getInt(getContentResolver(), "rm_screenshot_autocopy", 1) != 0);
         autoCopy.setOnCheckedChangeListener((v, on) ->
                 Settings.Secure.putInt(getContentResolver(), "rm_screenshot_autocopy", on ? 1 : 0));
@@ -2553,7 +2699,7 @@ public class SettingsActivity extends Activity {
         root.addView(mScreenshotList);
         rebuildScreenshotList();
 
-        final Button add = new Button(this);
+        final Button add = mUi.button();
         add.setText("Add app\u2026");
         add.setOnClickListener(v -> showAppPicker(getPackageManager(),
                 ScreenshotAllow.list(this), pkg -> {
@@ -2579,11 +2725,11 @@ public class SettingsActivity extends Activity {
             top.setOrientation(LinearLayout.HORIZONTAL);
             top.setGravity(Gravity.CENTER_VERTICAL);
             top.setPadding(0, dp(4), 0, dp(4));
-            final TextView name = new TextView(this);
+            final TextView name = mUi.bodyText();
             name.setTextSize(15);
             name.setText(PrivacyGuard.label(this, pkg) + (installed ? "" : "  (not installed)"));
             top.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            final Button remove = new Button(this, null, android.R.attr.borderlessButtonStyle);
+            final Button remove = mUi.textButton();
             remove.setText("Remove");
             remove.setTextColor(accentColor());
             remove.setOnClickListener(v -> {
@@ -2605,7 +2751,7 @@ public class SettingsActivity extends Activity {
                 + "dismiss. Handy so you don't miss a message while a game, video or Gemini is "
                 + "fullscreen. Every other app keeps the normal banner at the top; only the apps you "
                 + "add here are affected.");
-        mCenterBtn = new Button(this);
+        mCenterBtn = mUi.button();
         mCenterBtn.setOnClickListener(v -> showCenterNotifManager());
         root.addView(mCenterBtn);
         refreshCenterBtn();
@@ -2618,7 +2764,7 @@ public class SettingsActivity extends Activity {
     private void showCenterNotifManager() {
         final int pad = dp(16);
         final ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
-                android.R.layout.simple_list_item_1, new java.util.ArrayList<String>()) {
+                R.layout.rm_ui_list_item, new java.util.ArrayList<String>()) {
             @Override public android.view.View getView(int position, android.view.View cv,
                     android.view.ViewGroup parent) {
                 final android.view.View v = super.getView(position, cv, parent);
@@ -2629,7 +2775,7 @@ public class SettingsActivity extends Activity {
                 return v;
             }
         };
-        final android.widget.ListView lv = new android.widget.ListView(this);
+        final android.widget.ListView lv = mUi.list();
         lv.setAdapter(adapter);
         final Runnable reload = () -> {
             adapter.clear();
@@ -2641,7 +2787,7 @@ public class SettingsActivity extends Activity {
         lv.setOnItemClickListener((p, v, pos, id) -> {
             final String pkg = adapter.getItem(pos);
             if (pkg == null) return;
-            new android.app.AlertDialog.Builder(this)
+            mUi.dialog()
                     .setTitle(PrivacyGuard.label(this, pkg))
                     .setMessage("Remove from center notifications?")
                     .setPositiveButton("Remove", (d, w) -> {
@@ -2653,7 +2799,7 @@ public class SettingsActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(pad, dp(8), pad, 0);
         box.addView(lv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(420)));
-        final android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this)
+        final android.app.AlertDialog dlg = mUi.dialog()
                 .setTitle("Center notifications")
                 .setView(box)
                 .setPositiveButton("Add app…", null)
@@ -2672,7 +2818,7 @@ public class SettingsActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(pad, dp(8), pad, 0);
 
-        final android.widget.EditText search = new android.widget.EditText(this);
+        final android.widget.EditText search = mUi.searchField();
         search.setHint("Search guarded apps");
         search.setSingleLine(true);
         search.setInputType(android.text.InputType.TYPE_CLASS_TEXT
@@ -2682,7 +2828,7 @@ public class SettingsActivity extends Activity {
         final java.util.List<String> rows = new java.util.ArrayList<>();
         final java.util.Map<String, String> pkgByRow = new java.util.HashMap<>();
         final ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
-                android.R.layout.simple_list_item_2, android.R.id.text1,
+                R.layout.rm_ui_list_item_two, android.R.id.text1,
                 new java.util.ArrayList<String>()) {
             @Override public android.view.View getView(int position, android.view.View convertView,
                     android.view.ViewGroup parent) {
@@ -2695,14 +2841,14 @@ public class SettingsActivity extends Activity {
                 return v;
             }
         };
-        final android.widget.ListView lv = new android.widget.ListView(this);
+        final android.widget.ListView lv = mUi.list();
         lv.setAdapter(adapter);
         box.addView(lv, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(420)));
 
-        final TextView empty = new TextView(this);
+        final TextView empty = mUi.bodyText();
         empty.setPadding(0, dp(12), 0, dp(12));
-        empty.setTextColor(0xFF888888);
+        empty.setTextColor(mUi.secondary);
         box.addView(empty);
 
         final Runnable reload = () -> {
@@ -2739,7 +2885,7 @@ public class SettingsActivity extends Activity {
             if (pkg != null) showPrivacyAppEditor(pkg, reload);
         });
 
-        final android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this)
+        final android.app.AlertDialog dlg = mUi.dialog()
                 .setTitle("Guarded apps")
                 .setView(box)
                 .setPositiveButton("Add app\u2026", null)   // click handler set below so it stays open
@@ -2789,9 +2935,9 @@ public class SettingsActivity extends Activity {
         block.setPadding(pad, dp(8), pad, dp(8));
         sv.addView(block);
 
-        final TextView sub = new TextView(this);
+        final TextView sub = mUi.bodyText();
         sub.setTextSize(12);
-        sub.setTextColor(0xFF888888);
+        sub.setTextColor(mUi.secondary);
         sub.setText(pkg + (PrivacyGuard.installed(this, pkg) ? "" : "  (not installed)"));
         block.addView(sub);
 
@@ -2807,7 +2953,7 @@ public class SettingsActivity extends Activity {
                 continue;
             }
             shown++;
-            final android.widget.CheckBox cb = new android.widget.CheckBox(this);
+            final android.widget.CheckBox cb = mUi.checkBox();
             final boolean guarded = (PrivacyGuard.maskOf(this, pkg) & bit) != 0;
             final boolean quiet = guarded && PrivacyGuard.muted(this, pkg, bit);
             String text = quiet ? bname + "  \u2014 always block, never asks" : bname;
@@ -2832,7 +2978,7 @@ public class SettingsActivity extends Activity {
                 final String[] labels = new String[ch.length + 1];
                 for (int k = 0; k < ch.length; k++) labels[k] = "Allow for " + (ch[k] / 60000) + " minutes";
                 labels[ch.length] = m ? "Ask again (stop Always block)" : "Always block: never ask for it";
-                new android.app.AlertDialog.Builder(this)
+                mUi.dialog()
                         .setTitle(bname)
                         .setItems(labels, (d, which) -> {
                             if (which < ch.length) PrivacyGuard.allowFor(getApplicationContext(), pkg, bit, ch[which]);
@@ -2848,20 +2994,20 @@ public class SettingsActivity extends Activity {
             block.addView(cb);
         }
         if (installed && shown == 0) {
-            final TextView none = new TextView(this);
+            final TextView none = mUi.bodyText();
             none.setTextSize(12);
-            none.setTextColor(0xFF888888);
+            none.setTextColor(mUi.secondary);
             none.setText("This app requests none of the guardable permissions.");
             block.addView(none);
         } else {
-            final TextView hint = new TextView(this);
+            final TextView hint = mUi.bodyText();
             hint.setTextSize(11);
-            hint.setTextColor(0xFF888888);
+            hint.setTextColor(mUi.secondary);
             hint.setText("Long-press a blocked item to allow just it for 5 / 10 min.");
             block.addView(hint);
         }
 
-        final android.widget.CheckBox mute = new android.widget.CheckBox(this);
+        final android.widget.CheckBox mute = mUi.checkBox();
         mute.setText("Always block everything: no \u201cblocked\u201d alerts for this app (long-press an item for just one)");
         mute.setChecked(PrivacyGuard.muted(this, pkg));
         mute.setOnCheckedChangeListener((v, on) ->
@@ -2871,7 +3017,7 @@ public class SettingsActivity extends Activity {
         // Call-aware allow opt-out: only meaningful when mic or camera is guarded for this app.
         if ((PrivacyGuard.maskOf(this, pkg) & (PrivacyGuard.MIC | PrivacyGuard.CAMERA)) != 0
                 && PrivacyGuard.callAware()) {
-            final android.widget.CheckBox callAsk = new android.widget.CheckBox(this);
+            final android.widget.CheckBox callAsk = mUi.checkBox();
             callAsk.setText("Ask even during calls (no automatic mic / camera)");
             callAsk.setChecked(PrivacyGuard.callAsk(this, pkg));
             callAsk.setOnCheckedChangeListener((v, on) ->
@@ -2881,7 +3027,7 @@ public class SettingsActivity extends Activity {
 
         // Android Auto: only meaningful when mic or location is guarded for this app.
         if ((PrivacyGuard.maskOf(this, pkg) & PrivacyGuard.AA_EXEMPT) != 0) {
-            final android.widget.CheckBox aa = new android.widget.CheckBox(this);
+            final android.widget.CheckBox aa = mUi.checkBox();
             aa.setText("Allow mic & location while Android Auto is connected");
             aa.setChecked(PrivacyGuard.aaAllowed(this, pkg));
             aa.setOnCheckedChangeListener((v, on) ->
@@ -2894,7 +3040,7 @@ public class SettingsActivity extends Activity {
             final int bit = PrivacyGuard.BITS[i];
             final long until = PrivacyGuard.allowedUntil(this, pkg, bit);
             if (until == 0) continue;
-            final TextView tmp = new TextView(this);
+            final TextView tmp = mUi.bodyText();
             tmp.setTextSize(12);
             tmp.setTextColor(accentColor());
             tmp.setText(PrivacyGuard.BIT_NAMES[i] + " allowed until "
@@ -2913,7 +3059,7 @@ public class SettingsActivity extends Activity {
             final String cls = (String) r[0];
             final int bit = (Integer) r[1];
             final long ms = (Long) r[2];
-            final TextView rule = new TextView(this);
+            final TextView rule = mUi.bodyText();
             rule.setTextSize(12);
             rule.setTextColor(accentColor());
             rule.setText(ms == PrivacyGuard.SCREEN_BLOCK
@@ -2934,7 +3080,7 @@ public class SettingsActivity extends Activity {
             block.addView(rule);
         }
 
-        new android.app.AlertDialog.Builder(this)
+        mUi.dialog()
                 .setTitle(PrivacyGuard.label(this, pkg))
                 .setView(sv)
                 .setPositiveButton("Done", (d, w) -> { if (onChange != null) onChange.run(); })
@@ -2945,16 +3091,7 @@ public class SettingsActivity extends Activity {
                 .show();
     }
 
-    private LinearLayout labelledRow(LinearLayout root, String title) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(8), 0, dp(8));
-        TextView t = new TextView(this); t.setTextSize(16); t.setText(title);
-        row.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        root.addView(row);
-        return row;
-    }
+    private LinearLayout labelledRow(LinearLayout root, String title) { return mUi.row(root, title); }
 
     // ---------- charge separation ----------
     private static final String[] CHARGESEP_OFF_NAMES = {"Never", "After 2 min", "After 5 min", "After 15 min", "After 30 min"};
@@ -2972,7 +3109,7 @@ public class SettingsActivity extends Activity {
                 + "Quick Settings tile, or let game mode do it.");
         {
             LinearLayout row = labelledRow(root, "Separate while gaming");
-            Switch sw = new Switch(this);
+            Switch sw = mUi.toggle();
             sw.setChecked(Prop.getBool(ChargeSeparation.PROP_GAME, true));
             sw.setOnCheckedChangeListener((v, on) -> {
                 Prop.set(ChargeSeparation.PROP_GAME, on ? "1" : "0");
@@ -2982,12 +3119,12 @@ public class SettingsActivity extends Activity {
             row.addView(sw);
         }
         note(root, "Charge separation comes on by itself while a game with Performance mode is in "
-                + "the foreground (the same trigger as the fan and GPU boosts above) and goes away "
+                + "the foreground (the same trigger as the fan and GPU boosts in Gaming) and goes away "
                 + "when you leave the game.");
         {
             LinearLayout row = labelledRow(root, "Turn off when the screen is off");
-            final Spinner sp = new Spinner(this);
-            sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
+            final Spinner sp = mUi.choice();
+            sp.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item,
                     CHARGESEP_OFF_NAMES));
             sp.setSelection(idxOf(CHARGESEP_OFF_MIN,
                     Prop.getInt(ChargeSeparation.PROP_SCREENOFF_MIN, ChargeSeparation.DEFAULT_SCREENOFF_MIN)));
@@ -3002,8 +3139,8 @@ public class SettingsActivity extends Activity {
         }
         {
             LinearLayout row = labelledRow(root, "Only while the battery is");
-            final Spinner sp = new Spinner(this);
-            sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
+            final Spinner sp = mUi.choice();
+            sp.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item,
                     CHARGESEP_MIN_NAMES));
             sp.setSelection(idxOf(CHARGESEP_MIN_LEVEL,
                     Prop.getInt(ChargeSeparation.PROP_MIN_LEVEL, ChargeSeparation.DEFAULT_MIN_LEVEL)));
@@ -3031,8 +3168,8 @@ public class SettingsActivity extends Activity {
 
     private void gameTouchRateRow(LinearLayout root) {
         LinearLayout row = labelledRow(root, "Touch sampling while gaming");
-        final Spinner sp = new Spinner(this);
-        sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
+        final Spinner sp = mUi.choice();
+        sp.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item,
                 GAME_TOUCH_NAMES));
         sp.setSelection(idxOf(GAME_TOUCH_VAL, Prop.getInt(PROP_GAME_TOUCH, 4)));
         sp.setOnItemSelectedListener(new SimpleSel() {
@@ -3050,7 +3187,7 @@ public class SettingsActivity extends Activity {
 
     private void chargeCoolSwitch(LinearLayout root, String title) {
         LinearLayout row = labelledRow(root, title);
-        Switch sw = new Switch(this);
+        Switch sw = mUi.toggle();
         sw.setChecked(Prop.getBool(ChargeCooling.PROP_ENABLED, true));
         sw.setOnCheckedChangeListener((v, on) -> {
             Prop.set(ChargeCooling.PROP_ENABLED, on ? "1" : "0");
@@ -3062,7 +3199,7 @@ public class SettingsActivity extends Activity {
 
     private void rmSwitch(LinearLayout root, String title, final String key, boolean def) {
         LinearLayout row = labelledRow(root, title);
-        Switch sw = new Switch(this);
+        Switch sw = mUi.toggle();
         sw.setChecked(Prop.getBool(key, def));
         sw.setOnCheckedChangeListener((v, on) -> { Prop.set(key, on ? "1" : "0"); bumpRev(); });
         row.addView(sw);
@@ -3074,7 +3211,7 @@ public class SettingsActivity extends Activity {
 
     private void addSwitch(LinearLayout root, String title, final String key, boolean def) {
         LinearLayout row = labelledRow(root, title);
-        Switch sw = new Switch(this);
+        Switch sw = mUi.toggle();
         sw.setChecked(Prop.getBool(key, def));
         sw.setOnCheckedChangeListener((v, on) -> Prop.set(key, on ? "1" : "0"));
         row.addView(sw);
@@ -3082,12 +3219,12 @@ public class SettingsActivity extends Activity {
 
     private void loudnessGain(LinearLayout root) {
         final String key = "persist.sys.loudness_gain_mb";
-        final TextView label = new TextView(this);
+        final TextView label = mUi.bodyText();
         label.setTextSize(13);
         int cur = parseInt(Prop.get(key, "1000"), 1000);
         label.setText(getString(R.string.loudness_gain) + ": +" + (cur / 100) + " dB");
         root.addView(label);
-        SeekBar bar = new SeekBar(this);
+        SeekBar bar = mUi.slider();
         bar.setMax(10);
         bar.setProgress(clamp(cur / 100, 0, 10));
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -3112,7 +3249,7 @@ public class SettingsActivity extends Activity {
 
     private void dozeOffline(LinearLayout root) {
         LinearLayout row = labelledRow(root, "Sleep harder when offline");
-        Switch sw = new Switch(this);
+        Switch sw = mUi.toggle();
         sw.setChecked(Prop.getBool(OfflineDoze.KEY_ENABLED, OfflineDoze.DEF_ENABLED));
         sw.setOnCheckedChangeListener((v, on) -> {
             Prop.set(OfflineDoze.KEY_ENABLED, on ? "1" : "0");
@@ -3145,8 +3282,8 @@ public class SettingsActivity extends Activity {
         }
 
         LinearLayout row = labelledRow(root, title);
-        Spinner sp = new Spinner(this);
-        sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
+        Spinner sp = mUi.choice();
+        sp.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item, names));
         sp.setSelection(idxOf(mins, OfflineDoze.minutes(key, def)));
         sp.setOnItemSelectedListener(new SimpleSel() {
             public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
@@ -3178,8 +3315,8 @@ public class SettingsActivity extends Activity {
         }
 
         LinearLayout row = labelledRow(root, title);
-        Spinner sp = new Spinner(this);
-        sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
+        Spinner sp = mUi.choice();
+        sp.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item, names));
         int cur = idxOf(codes, parseInt(Prop.get(key, Integer.toString(def)), def));
         sp.setSelection(clamp(cur, 0, names.length - 1));
         sp.setOnItemSelectedListener(new SimpleSel() {
@@ -3207,8 +3344,8 @@ public class SettingsActivity extends Activity {
         final String[] names = {"Default (AOSP)", "Fast (like stock)", "Faster", "Off (instant)"};
 
         LinearLayout row = labelledRow(root, "Animation speed");
-        Spinner sp = new Spinner(this);
-        sp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
+        Spinner sp = mUi.choice();
+        sp.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item, names));
 
         float cur = 1.0f;
         try {
@@ -3284,7 +3421,7 @@ public class SettingsActivity extends Activity {
         else state = (system ? "installed (system)" : "installed") + ver;
 
         LinearLayout row = labelledRow(root, title + ": " + state);
-        final Button go = new Button(this);
+        final Button go = mUi.button();
         final boolean ok = installed && (!needsSystem || system);
         if (needsSystem) {
             go.setText(ok ? "Thread" : "Get module");
@@ -3305,14 +3442,7 @@ public class SettingsActivity extends Activity {
         }
     }
 
-    private void note(LinearLayout root, String text) {
-        TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setTextSize(12);
-        tv.setAlpha(0.7f);
-        tv.setPadding(0, 0, 0, dp(8));
-        root.addView(tv);
-    }
+    private void note(LinearLayout root, String text) { mUi.note(root, text); }
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
     private static int parseInt(String s, int def) { try { return Integer.parseInt(s.trim()); } catch (Exception e) { return def; } }

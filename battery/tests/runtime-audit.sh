@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# NX809J battery telemetry v2: read only. Redirect stdout to a report.
+# NX809J battery telemetry v4: read only. Redirect stdout to a report.
 # Default: 10 samples ~5s apart; fast: 30 samples ~1s apart; recovery: one snapshot.
 set -u
 [ "$(getprop ro.product.device)" = NX809J ] || { echo "Not NX809J"; exit 1; }
@@ -25,7 +25,18 @@ getprop ro.boot.slot_suffix
 getenforce
 echo "uid=$(id -u)"
 if [ "${1:-}" = recovery ]; then
-    supply /sys/class/power_supply/battery capacity voltage_now current_now status temp
+    supply /sys/class/power_supply/battery present capacity voltage_now current_now status temp
+    echo "===== RECOVERY BATTERY READINESS ====="
+    ls -l /sys/class/power_supply/ 2>&1
+    cat /proc/modules 2>/dev/null | grep -iE 'battery|charger|glink|ucsi|bcl' || true
+    getprop | grep -iE 'init.svc.*health|ro.product.device|ro.board.platform' || true
+    dumpsys android.hardware.health.IHealth/default 2>&1 || true
+    for log in /tmp/recovery.log /cache/recovery/last_log; do
+        if [ -r "$log" ]; then
+            echo "--- $log ---"
+            grep -iE 'NX809J recovery battery UI|fake battery|health implementation|battery capacity' "$log" | tail -50 || true
+        fi
+    done
     service list 2>&1 | grep -iE 'health|battery' || true
     ps -A 2>&1 | grep -iE 'health|recovery' || true
     echo "Record the displayed recovery percentage alongside this output."
@@ -39,6 +50,15 @@ esac
 echo "===== CHARGE CONTROL (READ ONLY) ====="
 service list | grep -iE 'health|battery' || true
 dumpsys vendor.lineage.health.IChargingControl/default 2>&1
+echo "===== CHARGER POLICY CAPABILITIES (read only) ====="
+ls -l /sys/class/power_supply/ 2>&1
+if [ -d /sys/class/power_supply/cas ]; then
+    supply /sys/class/power_supply/cas online present status
+else
+    echo "CAS power supply absent or inaccessible; do not emulate it or write another control."
+fi
+supply /sys/class/power_supply/policy authentic online present
+supply /sys/class/qcom-battery charging_enabled battery_charging_enabled oem_charger_type soh
 echo "===== DONOR ODM LEGACY PROPERTY HANDLERS ====="
 if [ -r /odm/etc/init/redmagic_hw_arm.rc ]; then
     grep -n -E 'chargesep|battery_charging_enabled|charging_enabled|charge_limit' /odm/etc/init/redmagic_hw_arm.rc || true
@@ -75,16 +95,22 @@ while [ "$i" -le "$count" ]; do
         else reason="CANDIDATE_ONLY";
         print "Raw pair classification: " reason;
         if (reason=="CANDIDATE_ONLY")
-            printf "USB candidate: %.6f W (framework may reject against cached HAL)\n",uv*ua/1e12;
+            printf "USB candidate: %.6f W (framework may reject against fresh battery pair)\n",uv*ua/1e12;
         else print "USB candidate: unavailable";
     }'
     supply "$usb" voltage_max current_max input_current_limit usb_type real_type power_now temp
     supply "$battery" capacity power_now charge_counter charge_full charge_full_design charge_type status temp
+    full="$(node "$battery/charge_full")"; design="$(node "$battery/charge_full_design")"
+    awk -v f="$full" -v d="$design" 'BEGIN {
+        if (f ~ /^[0-9]+$/ && d ~ /^[0-9]+$/ && f > 0 && d > 0)
+            printf "Capacity retention (not OEM SOH): %.2f%%\n",100*f/d;
+        else print "Capacity retention: unavailable";
+    }'
     supply /sys/class/qcom-battery charging_enabled battery_charging_enabled oem_charger_type soh
     for prop in sys.rm.battery.limit_hold sys.rm.battery.owned_hold sys.rm.chargesep.active; do
         printf '%s=%s\n' "$prop" "$(getprop "$prop")"
     done
-    # Framework dump includes separate broadcast and live readings/ages on v2.
+    # Framework dump includes separate broadcast and live readings/ages on V4.
     # In fast mode avoid repeated Binder dumps on every one-second iteration.
     if [ "$interval" = 5 ] || [ "$(( (i-1) % 5 ))" = 0 ] || [ "$i" = "$count" ]; then
         stamp framework_start
@@ -99,4 +125,6 @@ done
 echo "===== HAL SNAPSHOT (FINAL) ====="
 dumpsys android.hardware.health.IHealth/default 2>&1
 dumpsys vendor.lineage.health.IChargingControl/default 2>&1
+echo "===== CAS POLICY REPORT (recent kernel messages; no writes) ====="
+dmesg 2>/dev/null | grep -iE 'charger_policy_(set_prop_by_name|disable_cas|ctrl_charging_enable)' | tail -80 || true
 echo "Audit complete; no settings, sysfs, or partitions changed."

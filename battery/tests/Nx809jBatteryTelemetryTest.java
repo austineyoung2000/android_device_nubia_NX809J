@@ -56,6 +56,46 @@ final class Nx809jBatteryTelemetryTest {
                 3916, 0, 7, 9200).usbUw == 4_663_389L);
         check(Nx809jBatteryTelemetry.sample(true, 4_500_000, 3000,
                 3916, 0, 7, 9200).usbUw == 13_500L);
+        // Regression: the prebuilt kernel's power_now has a broken scale/overflow.
+        // Recalculate signed power from the two independently read electrical nodes.
+        check(Nx809jBatteryTelemetry.signedBatteryPowerUw(4_300_000, -390_000)
+                == -1_677_000L);
+        check(Nx809jBatteryTelemetry.signedBatteryPowerUw(4_457_000, 3_111_000)
+                == 13_865_727L);
+        check(Nx809jBatteryTelemetry.signedBatteryPowerUw(4_300_000, 0) == 0);
+        check(Nx809jBatteryTelemetry.signedBatteryPowerUw(4_300_000, Integer.MIN_VALUE)
+                == Nx809jBatteryTelemetry.UNKNOWN_SIGNED_POWER);
+        check(Nx809jBatteryTelemetry.signedBatteryPowerUw(0, 400_000)
+                == Nx809jBatteryTelemetry.UNKNOWN_SIGNED_POWER);
+        check(Nx809jBatteryTelemetry.retentionBasisPoints(6_589_000, 7_500_000) == 8785);
+        check(Nx809jBatteryTelemetry.retentionBasisPoints(6_589_000, 0) == -1);
+        // Stale high HAL current after a charger transition is no longer a veto.
+        var fresh = Nx809jBatteryTelemetry.live(true, 5_000_000, 400_000,
+                4495, 3_877_000, 7, 9200, 1000, 31000,
+                4_300_000, -390_000, 6_589_000, 7_500_000);
+        check(fresh.usbUw == 2_000_000L && fresh.batteryProxyUw == -1);
+        check(fresh.describe(31000).contains("liveBatterySignedUw=-1677000"));
+        check(fresh.describe(31000).contains("capacityRetentionBp=8785"));
+        // A real positive fresh battery proxy still rejects a clearly inadequate USB pair.
+        var mismatch = Nx809jBatteryTelemetry.live(true, 5_000_000, 400_000,
+                4495, -390_000, 7, 9200, 1000, 31000,
+                4_457_000, 3_111_000, 6_589_000, 7_500_000);
+        check(mismatch.usbUw == -1 && mismatch.batteryProxyUw == 13_865_727L);
+        // Unplugged read-only diagnostics retain OEM raw SOH and signed battery power.
+        var offline = Nx809jBatteryTelemetry.live(false, 0, 0, 4300, -390000,
+                -1, 9200, 1000, 31000, 4_300_000, -390_000, 6_589_000, 7_500_000);
+        check(offline.usbUw == -1 && offline.sohRaw == 9200);
+        check(offline.describe(31000).contains("liveBatterySignedUw=-1677000"));
+        // A denied raw read only falls back to a recent HAL sample.
+        var staleDenied = Nx809jBatteryTelemetry.live(true, 5_000_000, 400_000,
+                4495, 3_877_000, 7, -1, 1000, 31000,
+                Integer.MIN_VALUE, Integer.MIN_VALUE, -1, -1);
+        check(staleDenied.usbUw == 2_000_000L && staleDenied.batteryProxyUw == -1);
+        check(staleDenied.describe(31000).contains("liveBatterySignedUw=unknown"));
+        var freshDenied = Nx809jBatteryTelemetry.live(true, 5_000_000, 400_000,
+                4495, 3_877_000, 7, -1, 1000, 1500,
+                Integer.MIN_VALUE, Integer.MIN_VALUE, -1, -1);
+        check(freshDenied.usbUw == -1);
         System.out.println("NX809J telemetry fixtures passed");
     }
 }

@@ -1,3 +1,6 @@
+> Experimental V4 software-only candidate: see [V4-SOFTWARE-AUDIT.md](V4-SOFTWARE-AUDIT.md).
+> The following V2/V3 material records the tested baseline, not V4 runtime validation.
+
 # NX809J battery telemetry V2 + charging ownership V3 (source and packaging)
 
 Promoted branch: `nx809j-rr17`. Exact tested source remains on `experimental/nx809j-charging-ownership-v3` at `80049a3e52251ffd5544beab49690a33b3a08028`. The mainline retains that runtime source unchanged; the tested Frameworks and Settings commits have dedicated `nx809j-rr17` refs. Device baseline `ab21fb1570ab124ac77f7d094f237aa89a75937a`;

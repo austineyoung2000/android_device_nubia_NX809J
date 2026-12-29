@@ -1,0 +1,98 @@
+diff --git a/recovery_ui/screen_ui.cpp b/recovery_ui/screen_ui.cpp
+index a74eee5..9d8d2fb 100644
+--- a/recovery_ui/screen_ui.cpp
++++ b/recovery_ui/screen_ui.cpp
+@@ -41,6 +41,8 @@
+ #include <aidl/android/hardware/health/BatteryStatus.h>
+ 
+ #include <android-base/chrono_utils.h>
++#include <android-base/file.h>
++#include <android-base/parseint.h>
+ #include <android-base/logging.h>
+ #include <android-base/properties.h>
+ #include <android-base/stringprintf.h>
+@@ -54,6 +56,12 @@
+ #include "recovery_ui/device.h"
+ #include "recovery_ui/ui.h"
+ 
++// NX809J ships a real battery; a missing reading is not a full battery.
++// Match the same device property used by the NX809J recovery OTA guard.
++static bool IsNx809jBatteryDevice() {
++  return android::base::GetProperty("ro.product.device", "") == "NX809J";
++}
++
+ enum DirectRenderManager {
+     DRM_INNER,
+     DRM_OUTER,
+@@ -425,7 +433,7 @@ ScreenRecoveryUI::ScreenRecoveryUI()
+       max_stage(-1),
+       locale_(""),
+       rtl_locale_(false),
+-      batt_capacity_(0),
++      batt_capacity_(IsNx809jBatteryDevice() ? -1 : 0),
+       charging_(false),
+       is_graphics_available(false) {}
+ 
+@@ -994,8 +1002,9 @@ void ScreenRecoveryUI::draw_battery_capacity_locked() {
+   if (is_battery_less) return;
+   if (!menu_) return;
+ 
+-  std::string batt_capacity = std::to_string(batt_capacity_) + '%';
+-  if (charging_) batt_capacity.push_back('+');
++  const bool known = batt_capacity_ >= 0 && batt_capacity_ <= 100;
++  std::string batt_capacity = known ? std::to_string(batt_capacity_) + '%' : "--%";
++  if (known && charging_) batt_capacity.push_back('+');
+ 
+   // Pill at the top right: battery icon, then the percentage.
+   const int pad = char_width_;
+@@ -1028,10 +1037,10 @@ void ScreenRecoveryUI::draw_battery_capacity_locked() {
+   int inner_y = y + char_height_ / 12 * 2;
+   int inner_w = icon_w - (2 * icon_w / 6);
+   int inner_h = char_height_ - (3 * char_height_ / 12);
+-  int cap_h = inner_h * batt_capacity_ / 100;
++  int cap_h = known ? inner_h * batt_capacity_ / 100 : 0;
+   SetColor(UIElement::CHIP);
+   gr_fill(inner_x, inner_y, inner_x + inner_w, inner_y + inner_h - cap_h);
+-  SetColor(batt_capacity_ <= 15 ? UIElement::BATTERY_LOW : UIElement::MENU_SEL_BG);
++  SetColor(known && batt_capacity_ <= 15 ? UIElement::BATTERY_LOW : UIElement::MENU_SEL_BG);
+   gr_fill(inner_x, inner_y + inner_h - cap_h, inner_x + inner_w, inner_y + inner_h);
+ 
+   SetColor(UIElement::INFO_VALUE);
+@@ -1058,6 +1067,37 @@ void ScreenRecoveryUI::update_progress_locked() {
+ }
+ 
+ void ScreenRecoveryUI::BattMonitorThreadLoop() {
++  if (IsNx809jBatteryDevice()) {
++    // Read the exact stock-exposed power supply directly. No fake 100%, no
++    // charger writes and no blocking initialization under updateMutex. If the
++    // prebuilt driver isn't ready, retry on the normal five-second cadence.
++    while (!batt_monitor_thread_stopped_) {
++      std::string value;
++      int32_t capacity = -1;
++      int32_t parsed = 0;
++      if (android::base::ReadFileToString("/sys/class/power_supply/battery/capacity", &value)
++          && android::base::ParseInt(android::base::Trim(value), &parsed, 0, 100)) {
++        capacity = parsed;
++      }
++      value.clear();
++      const bool charging = android::base::ReadFileToString(
++          "/sys/class/power_supply/battery/status", &value)
++          && android::base::Trim(value) == "Charging";
++      {
++        std::lock_guard<std::mutex> lg(updateMutex);
++        if (batt_capacity_ != capacity || charging_ != charging) {
++          LOG(INFO) << "NX809J recovery battery UI capacity=" << capacity
++                    << " charging=" << charging;
++          batt_capacity_ = capacity;
++          charging_ = charging;
++          update_screen_locked();
++        }
++      }
++      std::this_thread::sleep_for(5s);
++    }
++    return;
++  }
++
+   using aidl::android::hardware::health::BatteryStatus;
+   using android::hardware::health::InitHealthdConfig;
+ 

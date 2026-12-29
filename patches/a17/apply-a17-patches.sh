@@ -34,4 +34,5 @@ apply packages/apps/SecureElement       packages_apps_SecureElement       # abse
 apply packages/modules/Nfc              packages_modules_Nfc              # Type-F on the eSE F route (FeliCa)
 bash "$HERE/apply-ota-guard.sh" || exit 1
 bash "$HERE/apply-recovery-touch.sh" || exit 1
+bash "$HERE/apply-recovery-battery.sh" || exit 1
 echo "done."

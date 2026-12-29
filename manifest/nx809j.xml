@@ -7,7 +7,8 @@
   Install ONE copy as .repo/local_manifests/zz-nx809j-rr17.xml.
   manifest/nx809j.xml and manifest/nx809j-rr17.xml are identical aliases.
   Base: ResurrectedRemixOS/manifest, branch rr-17.0.
-  EXPERIMENTAL NX809J software-only battery V4 atop charging ownership V3.
+  EXPERIMENTAL NX809J stock status bar + UDC Island atop software-only battery V4.
+  See statusbar/README.md; compile and on-device checks are still pending.
   Kernel, V5 display pins, stock-derived firmware and vendor are unchanged.
   Apply recovery battery UI patch using existing NX809J a17 patch script.
   Use the verified 11.5.9 V5 UPDATE packager, including the QAPE, display ABI
@@ -23,7 +24,7 @@
 -->
 <manifest>
   <project name="austineyoung2000/android_device_nubia_NX809J"
-           path="device/nubia/NX809J" remote="github" revision="experimental/nx809j-battery-v4" />
+           path="device/nubia/NX809J" remote="github" revision="experimental/nx809j-battery-v4-statusbar" />
   <project name="IronShing/android_kernel_nubia_NX809J"
            path="device/nubia/NX809J-kernel" remote="github" revision="lineage-23" />
   <project name="austineyoung2000/android_vendor_nubia_NX809J"
@@ -50,6 +51,6 @@
   <remove-project name="frameworks_base" path="frameworks/base" optional="true" />
   <remove-project name="austineyoung2000/frameworks_base" path="frameworks/base" optional="true" />
   <project name="austineyoung2000/frameworks_base" path="frameworks/base"
-           remote="github" revision="0c6998ab9ee5b934de7d8907e673dcbc4514e182"
-           upstream="refs/heads/experimental/nx809j-battery-v4" groups="pdk-cw-fs,pdk-fs,sysui-studio" />
+           remote="github" revision="4e46ee4609940aaeaec2036f4cd80f5015bed8d2"
+           upstream="refs/heads/experimental/nx809j-battery-v4-statusbar" groups="pdk-cw-fs,pdk-fs,sysui-studio" />
 </manifest>

@@ -10,8 +10,11 @@
     <integer name="config_screenBrightnessSettingDefault">128</integer>
     <bool name="config_automatic_brightness_available">true</bool>
 
-    <!-- Under-display camera (UDC) — reserve status bar area -->
-    <dimen name="status_bar_height_portrait">48dp</dimen>
+    <!-- Stock NX809J portrait status bar: 33dp / 107px at native density. -->
+    <dimen name="status_bar_height_portrait">33dp</dimen>
+    <!-- Preserve the previous landscape fallback (formerly inherited from portrait). -->
+    <dimen name="status_bar_height_landscape">48dp</dimen>
+    <bool name="config_nx809jStockStatusBar">true</bool>
 
     <!-- Fingerprint (3D ultrasonic under-display) -->
     <bool name="config_supportScreenIdleLock">true</bool>

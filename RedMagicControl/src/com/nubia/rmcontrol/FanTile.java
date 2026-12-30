@@ -41,7 +41,7 @@ public class FanTile extends LevelTile {
         if (!isAuto()) { super.refresh(); return; }
         Tile t = getQsTile();
         if (t == null) return;
-        final int lvl = curLevel();          // what the curve is running right now
+        final int lvl = Prop.getInt("sys.rm.hw.fan", 0); // effective curve level
         t.setState(Tile.STATE_ACTIVE);
         t.setLabel(baseLabel() + " \u00b7 Auto" + (lvl > 0 ? " (" + lvl + ")" : ""));
         try { t.setSubtitle("Auto"); } catch (Throwable ignore) {}

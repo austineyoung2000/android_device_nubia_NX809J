@@ -1,8 +1,7 @@
 // NX809J hwcontrol — RedMagic auto-fan daemon (system_ext coredomain).
 //
-// Coredomain-clean work only: reads the thermal zones and, when the user enables
-// Auto fan (persist.sys.rm.fan_auto=1), sets persist.sys.fan.level to a
-// temperature-mapped level. vendor_init (redmagic_hw_arm.rc) does the actual
+// Coredomain-clean work only: reads thermal zones and publishes effective fan/pump
+// requests separately from the user's saved manual controls. vendor_init (redmagic_hw_arm.rc) does the actual
 // /sys/kernel/fan write off that property — a coredomain can't write the vendor-
 // labelled hardware nodes. RGB / edge-reject / triggers / haptics are likewise
 // applied by vendor_init off the persist.sys.rm.* props the app sets.
@@ -14,6 +13,8 @@
 #include <algorithm>
 #include <string>
 #include <cstdlib>
+#include <fstream>
+#include "cooling_policy.h"
 
 using android::base::GetBoolProperty;
 using android::base::GetProperty;
@@ -143,80 +144,88 @@ int curveLevel(int c) {
     return 0;
 }
 
+std::string g_skinTempPath;
+int ReadSkinTempC() {
+  if (g_skinTempPath.empty()) {
+    g_skinTempPath = "-";  // sentinel: searched, not found
+    for (int i = 0; i < 200; i++) {
+      std::string base = "/sys/class/thermal/thermal_zone" + std::to_string(i);
+      std::ifstream tf(base + "/type");
+      if (!tf.good()) break;  // no more zones
+      std::string type;
+      std::getline(tf, type);
+      if (type == "skin-msm-therm") { g_skinTempPath = base + "/temp"; break; }
+    }
+  }
+  if (g_skinTempPath == "-") return -1;
+  std::ifstream f(g_skinTempPath);
+  long milli;
+  if (!(f >> milli)) return -1;
+  return static_cast<int>(milli / 1000);  // QCOM thermal zones report millidegrees
+}
+
 }  // namespace
 
 int main() {
-    LOG(INFO) << "hwcontrol: started (auto-fan)";
+    LOG(INFO) << "hwcontrol: started (NX809J request arbiter)";
     if (GetProperty(kQuietProp, "").empty()) SetProperty(kQuietProp, "0");
-    int lastLvl = -1;
-    int lastCurve = 0;         // curve level before floors, for the down-step hysteresis
-    int lastRgb = -1;          // -1 = unknown, so the first pass always publishes
+    int lastCurve = 0;
+    bool gameBefore = false;
+    int cooldownTicks = 0;
     for (;;) {
-        // Charge cooling asks for the curve with chargecool.active=2 ("Fan speed while charging =
-        // Auto"). Honour it even when the user has the fan set to a fixed speed or Off the rest
-        // of the time -- otherwise picking Auto there would only ever run the pump.
-        const bool chargeAuto = GetProperty("persist.sys.rm.chargecool.active", "0") == "2";
-        // Game mode with "Fan speed while gaming = Auto". Read here rather than having gameperfd
-        // publish a floor: gameperfd owns the pump and the perf lock, hwcontrol owns the curve.
-        const bool gameAuto =
-            GetProperty("persist.sys.power_mode_perf", "0") == "1" &&
-            GetBoolProperty("persist.sys.rm.gamecool", true) &&
-            GetProperty("persist.sys.rm.gamecool.fan", "auto") == "auto";
-        if (chargeAuto || gameAuto || GetBoolProperty("persist.sys.rm.fan_auto", true)) {
+        using android::base::GetIntProperty;
+        const bool perf = GetBoolProperty("sys.rm.game_perf", false);
+        const bool gameEnabled = GetBoolProperty("persist.sys.rm.gamecool", true);
+        const bool game = perf && gameEnabled;
+        if (!gameEnabled) cooldownTicks = 0;
+        else if (game) cooldownTicks = 0;
+        else if (gameBefore) {
+            cooldownTicks = GetIntProperty("persist.sys.rm.gameperf.cooldown_max_s", 120, 0, 600) / 2;
+        }
+        gameBefore = game;
+        if (cooldownTicks > 0) {
+            const int skin = ReadSkinTempC();
+            const int target = GetIntProperty("persist.sys.rm.gameperf.cooldown_c", 39, 20, 90);
+            if (skin < 0 || skin <= target) cooldownTicks = 0;
+        }
+        const bool gameCooling = game || cooldownTicks > 0;
+        if (cooldownTicks > 0) --cooldownTicks;
+        const int charge = GetIntProperty("persist.sys.rm.chargecool.active", 0, 0, 2);
+        const bool userAuto = GetBoolProperty("persist.sys.rm.fan_auto", true);
+        const std::string gameFan = GetProperty("persist.sys.rm.gamecool.fan", "auto");
+        const bool gameAuto = gameCooling && gameFan == "auto";
+        const bool chargeAuto = charge == 2;
+        const bool anyAuto = userAuto || gameAuto || chargeAuto;
+        if (anyAuto) {
             int c = steadyTempC(readMaxTempC());
             int lvl = curveLevel(c);
-            // Hysteresis: step UP as soon as the curve asks, step DOWN only once the reading is
-            // kDownMarginC below the threshold that put us on the current level. Without it a
-            // zone sitting on a threshold (XDA#355: 54 C) toggled 2<->3 on every 2 s poll.
-            // lastCurve, not lastLvl: the charge/game floor below must not hold the curve up.
-            if (lastCurve > 0 && lvl < lastCurve && c > kLevelMinC[lastCurve] - kDownMarginC) {
+            if (lastCurve > 0 && lvl < lastCurve && c > kLevelMinC[lastCurve] - kDownMarginC)
                 lvl = lastCurve;
-            }
             lastCurve = lvl;
-
-            // Floor while charging/gaming asks for Auto.
-            //
-            // Without this, "Auto" during a fast charge did nothing visible: a phone you have
-            // just plugged in is ~30 C, the curve returns 0, and `on property:fan.level=0` in
-            // redmagic_hw_arm.rc writes fan_enable 0 -- which cancels the fan_enable 1 that the
-            // chargecool.active=2 trigger had just set. Pump ran, fan never spun, and the ring
-            // stayed dark (it needs level > 0, and the aw22xxx LED needs the fan rail up at all).
-            // Observed on hardware 2026-08-29. A floor makes "cool while charging" mean something
-            // immediately while the curve still takes over as soon as it asks for more.
-            int floorLvl = 0;
-            if (chargeAuto) {
-                floorLvl = android::base::GetIntProperty(
-                    "persist.sys.rm.chargecool.floor", 2, 0, 5);
-            }
-            if (gameAuto) {
-                floorLvl = std::max(floorLvl, android::base::GetIntProperty(
-                    "persist.sys.rm.gamecool.floor", 2, 0, 5));
-            }
-            if (lvl < floorLvl) lvl = floorLvl;
-
-            if (lvl != lastLvl) {
-                SetProperty("persist.sys.fan.level", std::to_string(lvl));
-                lastLvl = lvl;
-            }
-
-            // Ring on exactly while the fan is spinning under auto control.
-            const int want = (lvl > 0 && GetBoolProperty(kFollowProp, true)) ? 1 : 0;
-            if (want != lastRgb) {
-                if (want) SetProperty(kValueProp, fanRingValue());
-                SetProperty(kActiveProp, want ? "1" : "0");
-                lastRgb = want;
-            }
         } else {
-            lastLvl = -1;   // auto off: forget, so re-enabling re-applies
             lastCurve = 0;
-            // Hand the ring back to the user's Lighting setting when auto mode is turned off
-            // mid-spin, otherwise it would stay stuck on our value.
-            if (lastRgb != 0) {
-                SetProperty(kActiveProp, "0");
-                lastRgb = 0;
-            }
         }
-        usleep(2 * 1000 * 1000);   // 2s poll
+        const auto effective = nx809j::arbitrate(
+            userAuto, GetIntProperty("persist.sys.fan.level", 0, 0, 5),
+            GetIntProperty("persist.sys.cooling.level", 0, 0, 3) > 0,
+            lastCurve, charge,
+            GetIntProperty("persist.sys.rm.chargecool.fan", 3, 0, 5),
+            GetIntProperty("persist.sys.rm.chargecool.floor", 2, 0, 5),
+            gameCooling, gameAuto,
+            GetIntProperty("persist.sys.rm.gamecool.fan", 0, 0, 5),
+            GetIntProperty("persist.sys.rm.gamecool.floor", 2, 0, 5));
+        auto publish = [](const char* key, const std::string& value) {
+            if (GetProperty(key, "") != value && !SetProperty(key, value))
+                LOG(WARNING) << "hwcontrol: property publish failed: " << key;
+        };
+        publish("sys.rm.hw.fan", std::to_string(effective.fan));
+        publish("sys.rm.hw.pump", effective.pump ? "1" : "0");
+        publish("sys.rm.hw.touch", std::to_string(perf
+                ? GetIntProperty("persist.sys.rm.gametouch.rate", 4, 0, 4) : 0));
+        const bool ring = anyAuto && effective.fan > 0 && GetBoolProperty(kFollowProp, true);
+        if (ring) publish(kValueProp, fanRingValue());
+        publish(kActiveProp, ring ? "1" : "0");
+        usleep(2 * 1000 * 1000);
     }
     return 0;
 }

@@ -2,9 +2,8 @@
  * SPDX-FileCopyrightText: The Resurrected Remix Project
  * SPDX-License-Identifier: Apache-2.0
  *
- * Presentation only. The palette, 26dp hub cards and section banners follow
- * RemixerHubView / HomepagePalette; the hardware widgets keep their framework
- * types so the original RedMagicControl callbacks and value contracts survive.
+ * Presentation only. Keep the hub unchanged; subpages use RR's SettingsLib
+ * expressive Material widgets and preference-group styling.
  */
 package com.nubia.rmcontrol;
 
@@ -14,15 +13,13 @@ import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.InsetDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.ContextThemeWrapper;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -31,22 +28,35 @@ import android.widget.EditText;
 import android.widget.ListView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
 import android.widget.Spinner;
-import android.widget.Switch;
+import android.widget.SpinnerAdapter;
+import android.widget.ArrayAdapter;
 import android.widget.TextView;
+
+import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.slider.LabelFormatter;
+import com.google.android.material.slider.Slider;
+import com.android.settingslib.widget.theme.R;
+import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
+import java.util.function.IntUnaryOperator;
 
 final class RmControlUi {
     private static final int[] CHECKED = {android.R.attr.state_checked};
     private static final int[] DISABLED = {-android.R.attr.state_enabled};
     private static final int[] DEFAULT = {};
     final Context context;
+    private final Context preferenceContext;
+    final int pageSurface, preferenceCard;
     final boolean night;
     final int accent, surface, card, text, secondary, outline, accentInk, track;
     private final int cardTop, cardBottom, cardMark;
 
     RmControlUi(Context context) {
         this.context = context;
+        preferenceContext = new ContextThemeWrapper(context, R.style.Theme_SubSettingsBase_Expressive);
+        pageSurface = preferenceContext.getColor(R.color.settingslib_materialColorSurfaceContainer);
+        preferenceCard = preferenceContext.getColor(R.color.settingslib_materialColorSurfaceBright);
         night = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
         surface = context.getColor(com.android.internal.R.color.materialColorSurface);
@@ -67,6 +77,7 @@ final class RmControlUi {
 
     boolean samePalette(RmControlUi other) {
         return night == other.night && accent == other.accent && surface == other.surface
+                && pageSurface == other.pageSurface && preferenceCard == other.preferenceCard
                 && card == other.card && text == other.text && secondary == other.secondary
                 && outline == other.outline && track == other.track && accentInk == other.accentInk
                 && cardTop == other.cardTop && cardBottom == other.cardBottom
@@ -127,6 +138,80 @@ final class RmControlUi {
         return l;
     }
 
+    /** Only the subpages contain preference rows. No reparenting or listener rebinding. */
+    LinearLayout pageColumn() {
+        LinearLayout page = new LinearLayout(context) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                groupRows(this);
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        page.setOrientation(LinearLayout.VERTICAL);
+        return page;
+    }
+
+    private TextView preferenceText(CharSequence value, boolean title) {
+        TextView t = new TextView(preferenceContext);
+        t.setTextAppearance(title ? R.style.TextAppearance_SettingsLib_PreferenceTitle
+                : R.style.TextAppearance_SettingsLib_PreferenceSummary);
+        t.setText(value);
+        return t;
+    }
+
+    private void groupRows(LinearLayout parent) {
+        if (parent.getOrientation() != LinearLayout.VERTICAL) return;
+        GroupRow preceding = null;
+        boolean first = true;
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View child = parent.getChildAt(i);
+            if (child.getVisibility() == View.GONE) continue;
+            if (child instanceof GroupRow) {
+                GroupRow row = (GroupRow) child;
+                if (preceding != null) {
+                    preceding.setGroupShape(first, false);
+                    first = false;
+                }
+                preceding = row;
+            } else {
+                if (preceding != null) preceding.setGroupShape(first, true);
+                preceding = null;
+                first = true;
+                if (child instanceof LinearLayout) groupRows((LinearLayout) child);
+            }
+        }
+        if (preceding != null) preceding.setGroupShape(first, true);
+    }
+
+    /** RR SettingsPreferenceGroupAdapter uses 20dp outside / 4dp inside radii,
+     * SurfaceBright, and adjacent rows. Its drawable also insets the card by
+     * 16dp; our page already has that inset, so apply the same shape directly. */
+    private class GroupRow extends LinearLayout {
+        private int groupState = -1;
+        GroupRow() {
+            super(RmControlUi.this.preferenceContext);
+            setPadding(dp(16), dp(16), dp(16), dp(16));
+            setMinimumHeight(dp(72));
+            setClipToPadding(false);
+            setGroupShape(true, true);
+        }
+        void setGroupShape(boolean first, boolean last) {
+            int state = (first ? 1 : 0) | (last ? 2 : 0);
+            if (groupState == state) return;
+            groupState = state;
+            float outer = getResources().getDimensionPixelSize(R.dimen.settingslib_preference_corner_radius);
+            float top = first ? outer : dp(4);
+            float bottom = last ? outer : dp(4);
+            GradientDrawable fill = new GradientDrawable();
+            fill.setColor(preferenceCard);
+            fill.setCornerRadii(new float[]{top,top,top,top,bottom,bottom,bottom,bottom});
+            GradientDrawable mask = new GradientDrawable();
+            mask.setColor(Color.WHITE);
+            mask.setCornerRadii(new float[]{top,top,top,top,bottom,bottom,bottom,bottom});
+            setBackground(new RippleDrawable(ColorStateList.valueOf(alpha(text, 31)), fill, mask));
+            setPadding(dp(16), dp(16), dp(16), dp(16));
+        }
+    }
+
     private ImageView icon(int res, int size) {
         ImageView i = new ImageView(context);
         i.setImageResource(res);
@@ -175,14 +260,23 @@ final class RmControlUi {
         return outer;
     }
 
-    void section(LinearLayout parent, String title) {
+    void hubSection(LinearLayout parent, String title) {
         TextView header = label(title, 14, accent, true);
         header.setPadding(dp(12), dp(20), dp(12), dp(8));
         parent.addView(header);
     }
 
+    void section(LinearLayout parent, String title) {
+        TextView header = new TextView(preferenceContext);
+        header.setTextAppearance(R.style.TextAppearance_CategoryTitle_SettingsLib);
+        header.setTextColor(preferenceContext.getColor(R.color.settingslib_materialColorPrimary));
+        header.setText(title);
+        header.setPadding(dp(8), dp(28), dp(8), dp(10));
+        parent.addView(header);
+    }
+
     void note(LinearLayout parent, String message) {
-        TextView note = label(message, 13, secondary, false);
+        TextView note = preferenceText(message, false);
         note.setPadding(dp(14), dp(8), dp(14), dp(12));
         note.setLineSpacing(dp(2), 1f);
         parent.addView(note);
@@ -192,23 +286,19 @@ final class RmControlUi {
         LinearLayout row = new PreferenceRow(title);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(4);
+        lp.bottomMargin = dp(2);
         parent.addView(row, lp);
         return row;
     }
 
     /** Labels remain the first child (existing callers may access it). Long choices
      * have a full-width second line, preventing clipped selections at high density. */
-    private final class PreferenceRow extends LinearLayout {
+    private final class PreferenceRow extends GroupRow {
         private final TextView titleView;
         PreferenceRow(String title) {
-            super(RmControlUi.this.context);
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
-            setPadding(dp(16), dp(10), dp(16), dp(10));
-            setMinimumHeight(dp(64));
-            setBackground(shape(card, 20, 0, 0));
-            titleView = label(title, 16, text, false);
+            titleView = preferenceText(title, true);
             addView(titleView, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         }
@@ -221,14 +311,15 @@ final class RmControlUi {
                 setGravity(Gravity.START);
                 titleView.setLayoutParams(new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.topMargin = dp(4);
-                child.setLayoutParams(lp);
+                child.setLayoutParams(new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 child.setContentDescription(titleView.getText());
-            } else if (child instanceof Switch) {
-                child.setContentDescription(titleView.getText());
-                setBackground(pressable(shape(card, 20, 0, 0), 20, alpha(text, 31)));
+                ((Spinner) child).setPrompt(titleView.getText());
+                setOnClickListener(v -> {
+                    if (child.isEnabled()) child.performClick();
+                });
+            } else if (child instanceof MaterialSwitch || child instanceof Button) {
+                if (child instanceof MaterialSwitch) child.setContentDescription(titleView.getText());
                 setOnClickListener(v -> {
                     if (child.isEnabled()) child.performClick();
                 });
@@ -236,82 +327,101 @@ final class RmControlUi {
         }
     }
 
-    /** Material-style 52dp pill/checked thumb, retaining native checked state,
-     * accessibility, enabled state and OnCheckedChangeListener semantics. */
-    Switch toggle() {
-        Switch sw = new Switch(context);
-        StateListDrawable tracks = new StateListDrawable();
-        tracks.addState(DISABLED, switchTrack(alpha(text, 31), alpha(text, 31)));
-        tracks.addState(CHECKED, switchTrack(accent, accent));
-        tracks.addState(DEFAULT, switchTrack(track, outline));
-
-        StateListDrawable thumbs = new StateListDrawable();
-        thumbs.addState(new int[]{-android.R.attr.state_enabled, android.R.attr.state_checked},
-                shape(alpha(text, 97), 12, 24, 24));
-        thumbs.addState(DISABLED,
-                new InsetDrawable(shape(alpha(text, 97), 8, 16, 16), dp(4)));
-        thumbs.addState(CHECKED, shape(accentInk, 12, 24, 24));
-        thumbs.addState(DEFAULT, new InsetDrawable(shape(outline, 8, 16, 16), dp(4)));
-
-        sw.setThumbTintList(null);
-        sw.setTrackTintList(null);
-        sw.setTrackDrawable(tracks);
-        sw.setThumbDrawable(thumbs);
-        sw.setSwitchMinWidth(dp(52));
-        sw.setSwitchPadding(dp(8));
-        sw.setShowText(false);
-        sw.setSplitTrack(false);
-        sw.setMinHeight(dp(48));
+    /** Inflate the exact switch used by RR's expressive SwitchPreferenceCompat:
+     * MaterialSwitch, SettingsLib track/outline/checked and cross icons, dynamic colors. */
+    MaterialSwitch toggle() {
+        MaterialSwitch sw = (MaterialSwitch) LayoutInflater.from(preferenceContext).inflate(
+                R.layout.settingslib_expressive_preference_switch, null);
+        sw.setId(View.NO_ID);
+        // The stock preference's row owns clicks; our retained hardware callbacks
+        // also need the actual switch to remain directly operable.
+        sw.setClickable(true);
+        sw.setFocusable(true);
         return sw;
     }
 
-    private GradientDrawable switchTrack(int fill, int stroke) {
-        GradientDrawable d = shape(fill, 16, 52, 32);
-        d.setStroke(dp(2), stroke);
-        d.setPadding(dp(4), dp(4), dp(4), dp(4));
-        return d;
+    /** Inflate the same slider frame and dimensions as SettingsLib SliderPreference.
+     * Hardware properties are NOT Settings.System preference keys: display values
+     * live, commit through the existing callback on release (or keyboard/a11y). */
+    void slider(LinearLayout parent, String title, int max, int initial,
+            IntUnaryOperator normalize, IntFunction<String> format, IntConsumer commit) {
+        GroupRow row = new GroupRow();
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.addView(preferenceText(title, true));
+        TextView summary = preferenceText(format.apply(normalize.applyAsInt(initial)), false);
+        row.addView(summary);
+        View frame = LayoutInflater.from(preferenceContext).inflate(
+                com.android.settingslib.widget.preference.slider.R.layout.settingslib_expressive_layout_slider,
+                row, false);
+        Slider bar = frame.findViewById(com.android.settingslib.widget.preference.slider.R.id.slider);
+        bar.setId(View.NO_ID);
+        bar.setValueFrom(0);
+        bar.setValueTo(max);
+        bar.setStepSize(1);
+        bar.setValue(initial);
+        bar.setLabelBehavior(LabelFormatter.LABEL_FLOATING);
+        bar.setLabelFormatter(v -> format.apply(normalize.applyAsInt(Math.round(v))));
+        bar.setContentDescription(title);
+        bar.setTrackHeight(sliderDim(com.android.settingslib.widget.preference.slider.R.dimen.settingslib_expressive_slider_track_height));
+        bar.setTrackInsideCornerSize(sliderDim(com.android.settingslib.widget.preference.slider.R.dimen.settingslib_expressive_slider_track_inside_corner_size));
+        bar.setTrackStopIndicatorSize(sliderDim(com.android.settingslib.widget.preference.slider.R.dimen.settingslib_expressive_slider_track_stop_indicator_size));
+        bar.setThumbWidth(sliderDim(com.android.settingslib.widget.preference.slider.R.dimen.settingslib_expressive_slider_thumb_width));
+        bar.setThumbHeight(sliderDim(com.android.settingslib.widget.preference.slider.R.dimen.settingslib_expressive_slider_thumb_height));
+        bar.setThumbElevation(sliderDim(com.android.settingslib.widget.preference.slider.R.dimen.settingslib_expressive_slider_thumb_elevation));
+        bar.setThumbStrokeWidth(sliderDim(com.android.settingslib.widget.preference.slider.R.dimen.settingslib_expressive_slider_thumb_stroke_width));
+        bar.setThumbTrackGapSize(sliderDim(com.android.settingslib.widget.preference.slider.R.dimen.settingslib_expressive_slider_thumb_track_gap_size));
+        int tick = sliderDim(com.android.settingslib.widget.preference.slider.R.dimen.settingslib_expressive_slider_tick_radius);
+        bar.setTickActiveRadius(tick);
+        bar.setTickInactiveRadius(tick);
+        bar.setTickVisible(false);
+        final boolean[] tracking = {false};
+        final IntConsumer finish = value -> {
+            final int corrected = normalize.applyAsInt(value);
+            if (corrected != value) bar.setValue(corrected);
+            commit.accept(corrected);
+        };
+        bar.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
+            @Override public void onStartTrackingTouch(Slider s) { tracking[0] = true; }
+            @Override public void onStopTrackingTouch(Slider s) {
+                tracking[0] = false;
+                finish.accept(Math.round(s.getValue()));
+            }
+        });
+        bar.addOnChangeListener((s, value, fromUser) -> {
+            summary.setText(format.apply(normalize.applyAsInt(Math.round(value))));
+            if (fromUser && !tracking[0]) finish.accept(Math.round(value));
+        });
+        row.addView(frame);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(2);
+        parent.addView(row, lp);
     }
 
-    /** Material 3-style thick tonal track and vertical thumb. Native SeekBar keeps
-     * the original ranges, callbacks, keyboard/a11y increments and release commits. */
-    SeekBar slider() {
-        SeekBar seek = new SeekBar(context);
-        GradientDrawable base = shape(track, 6, 0, 0);
-        GradientDrawable active = shape(accent, 6, 0, 0);
-        LayerDrawable progress = new LayerDrawable(new Drawable[]{
-                base, new ClipDrawable(active, Gravity.LEFT, ClipDrawable.HORIZONTAL)});
-        progress.setId(0, android.R.id.background);
-        progress.setId(1, android.R.id.progress);
-        for (int i = 0; i < 2; i++) {
-            progress.setLayerHeight(i, dp(12));
-            progress.setLayerGravity(i, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL);
-        }
-        StateListDrawable thumb = new StateListDrawable();
-        thumb.addState(DISABLED, shape(alpha(text, 97), 2, 5, 28));
-        thumb.addState(DEFAULT, shape(accent, 2, 5, 28));
-        seek.setProgressTintList(null);
-        seek.setProgressBackgroundTintList(null);
-        seek.setThumbTintList(null);
-        seek.setProgressDrawable(progress);
-        seek.setThumb(thumb);
-        seek.setThumbOffset(dp(3));
-        seek.setSplitTrack(false);
-        seek.setMinHeight(dp(48));
-        seek.setPadding(dp(16), dp(8), dp(16), dp(8));
-        return seek;
+    private int sliderDim(int resource) {
+        return context.getResources().getDimensionPixelSize(resource);
     }
 
-    /** Remixer's ListPreference opens a themed single-choice dialog. Native
-     * dialog-mode Spinner preserves its adapter and selection callbacks. */
+    /** Summary-only, full-row ListPreference-style single-choice dialog.
+     * Keep the actual Spinner and its existing selection/adapter callbacks. */
     Spinner choice() {
-        Spinner sp = new Spinner(context, Spinner.MODE_DIALOG);
-        sp.setMinimumHeight(dp(48));
-        sp.setBackgroundTintList(ColorStateList.valueOf(accent));
+        Spinner sp = new Spinner(preferenceContext, Spinner.MODE_DIALOG) {
+            @Override public void setAdapter(SpinnerAdapter adapter) {
+                if (adapter instanceof ArrayAdapter) {
+                    ((ArrayAdapter<?>) adapter).setDropDownViewResource(
+                            com.nubia.rmcontrol.R.layout.rm_ui_choice_dialog_item);
+                }
+                super.setAdapter(adapter);
+            }
+        };
+        sp.setBackground(null);
+        sp.setPadding(0, 0, 0, 0);
+        sp.setMinimumHeight(0);
         return sp;
     }
 
     TextView bodyText() {
-        TextView body = label("", 15, text, false);
+        TextView body = preferenceText("", false);
         body.setLineSpacing(dp(2), 1f);
         body.setPadding(dp(10), dp(4), dp(10), dp(4));
         return body;
@@ -351,17 +461,7 @@ final class RmControlUi {
     // Native Android dialogs deliberately remain native: RR's framework Dialog.java
     // already runs the user's selected Animation Studio dialog enter/exit effects.
     AlertDialog.Builder dialog() {
-        return new AlertDialog.Builder(context) {
-            @Override public AlertDialog show() {
-                AlertDialog d = super.show();
-                for (int which : new int[]{AlertDialog.BUTTON_POSITIVE,
-                        AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL}) {
-                    Button b = d.getButton(which);
-                    if (b != null) styleButton(b);
-                }
-                return d;
-            }
-        };
+        return new AlertDialog.Builder(preferenceContext);
     }
 
     AlertDialog.Builder dialogFromActivity() { return dialog(); }
@@ -369,14 +469,17 @@ final class RmControlUi {
     Button fullButton() { return button(); }
 
     Button textButton() {
-        Button b = new Button(context, null, android.R.attr.borderlessButtonStyle);
+        Button b = new Button(preferenceContext, null, 0,
+                R.style.Widget_SettingsLib_DialogButton);
         styleButton(b);
         return b;
     }
 
     Button button() {
-        Button b = new Button(context);
+        Button b = new Button(preferenceContext, null, 0,
+                R.style.Widget_SettingsLib_DialogButton_Outline);
         styleButton(b);
+        b.setStateListAnimator(null);
         return b;
     }
 
@@ -385,5 +488,6 @@ final class RmControlUi {
         b.setTextColor(new ColorStateList(new int[][]{DISABLED, DEFAULT},
                 new int[]{alpha(text, 97), accent}));
         b.setMinHeight(dp(48));
+        b.setMinimumWidth(0);
     }
 }

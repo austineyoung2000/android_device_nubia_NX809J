@@ -2,6 +2,8 @@ android_app {
     name: "RedMagicControl",
     srcs: ["src/**/*.java"],
     resource_dirs: ["res"],
+    use_resource_processor: true,
+    static_libs: ["SettingsLibSettingsTheme", "SettingsLibSliderPreference"],
     manifest: "AndroidManifest.xml",
     platform_apis: true,
     certificate: "platform",

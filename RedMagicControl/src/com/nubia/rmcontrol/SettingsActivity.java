@@ -31,13 +31,12 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.Spinner;
-import android.widget.Switch;
+import com.google.android.material.materialswitch.MaterialSwitch;
 import android.widget.TextView;
 
 /**
- * RedMagic Control — dependency-free grouped settings panel. Every control maps
+ * RedMagic Control — grouped SettingsLib expressive hardware panel. Every control maps
  * to a persist system property applied by init/vendor_init (fan, pump) or the
  * hwcontrol daemon (RGB, edge, triggers, haptics, auto-fan). Changing a hwcontrol
  * setting bumps sys.rm.settings_rev so the daemon re-applies immediately.
@@ -137,7 +136,7 @@ public class SettingsActivity extends Activity {
         // Sleeping: nothing may glow, the auto-fan ring included.
         {
             LinearLayout row = labelledRow(lighting, "All lights off during Do Not Disturb");
-            Switch sw = mUi.toggle();
+            MaterialSwitch sw = mUi.toggle();
             sw.setChecked(Prop.getBool(QuietLights.PROP_ENABLED, true));
             sw.setOnCheckedChangeListener((v, on) -> {
                 Prop.set(QuietLights.PROP_ENABLED, on ? "1" : "0");
@@ -165,7 +164,7 @@ public class SettingsActivity extends Activity {
         // saved opens the picker instead of leaving the triggers silently dead.
         {
             LinearLayout row = labelledRow(controls, "Map triggers to touch (games)");
-            Switch sw = mUi.toggle();
+            MaterialSwitch sw = mUi.toggle();
             sw.setChecked(Prop.getBool("persist.sys.rm.trig_map", false));
             sw.setOnCheckedChangeListener((v, on) -> {
                 Prop.set("persist.sys.rm.trig_map", on ? "1" : "0");
@@ -399,6 +398,7 @@ public class SettingsActivity extends Activity {
     private ScrollView[] mScrolls;
     private int[] mPendingOffsets;
     private ImageButton mBack;
+    private LinearLayout mShell, mToolbar;
     private TextView mToolbarTitle;
     private int mPage = -1;
     private boolean mBackRegistered;
@@ -407,7 +407,7 @@ public class SettingsActivity extends Activity {
     private final OnBackInvokedCallback mNavigateBack = () -> navigate(-1);
 
     private LinearLayout newPage(int pad) {
-        LinearLayout page = mUi.column();
+        LinearLayout page = mUi.pageColumn();
         page.setPadding(pad, dp(8), pad, pad);
         page.setLayoutParams(new android.widget.FrameLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT,
@@ -419,6 +419,7 @@ public class SettingsActivity extends Activity {
      * once, including hidden ones, so their existing views/listeners remain alive. */
     private View buildHub(LinearLayout[] pages) {
         LinearLayout shell = mUi.column();
+        mShell = shell;
         shell.setBackgroundColor(mUi.surface);
         shell.setPadding(0, statusBarPx(), 0, navBarPx());
         shell.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -430,6 +431,7 @@ public class SettingsActivity extends Activity {
         });
 
         LinearLayout toolbar = new LinearLayout(this);
+        mToolbar = toolbar;
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
         toolbar.setPadding(dp(8), 0, dp(16), 0);
         toolbar.setMinimumHeight(dp(56));
@@ -458,7 +460,7 @@ public class SettingsActivity extends Activity {
         LinearLayout home = newPage(dp(16));
         home.addView(mUi.banner(getString(R.string.app_name),
                 "Device hardware and behavior", R.drawable.ic_rm_ui_controls));
-        mUi.section(home, "Hardware controls");
+        mUi.hubSection(home, "Hardware controls");
         final android.content.res.Configuration config = getResources().getConfiguration();
         final int columns = config.screenWidthDp >= 340 && config.fontScale <= 1.25f ? 2 : 1;
         LinearLayout row = null;
@@ -494,7 +496,7 @@ public class SettingsActivity extends Activity {
     private void addPage(FrameLayout host, LinearLayout content, int index) {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(mUi.surface);
+        scroll.setBackgroundColor(index == 0 ? mUi.surface : mUi.pageSurface);
         scroll.setClipToPadding(false);
         scroll.setVisibility(View.GONE);
         scroll.addView(content);
@@ -567,6 +569,16 @@ public class SettingsActivity extends Activity {
             incoming.post(() -> incoming.scrollTo(0, y));
         }
         mToolbarTitle.setText(target == -1 ? getString(R.string.app_name) : PAGE_TITLES[target]);
+        final boolean home = target == -1;
+        mShell.setBackgroundColor(home ? mUi.surface : mUi.pageSurface);
+        mToolbar.setPadding(dp(home ? 8 : 24), 0, dp(16), 0);
+        LinearLayout.LayoutParams backParams = (LinearLayout.LayoutParams) mBack.getLayoutParams();
+        backParams.width = backParams.height = dp(home ? 48 : 40);
+        backParams.setMarginEnd(dp(home ? 0 : 20));
+        mBack.setLayoutParams(backParams);
+        mBack.setBackground(mUi.pressable(mUi.shape(home ? Color.TRANSPARENT : mUi.preferenceCard,
+                24, 0, 0), 24, (mUi.text & 0x00ffffff) | 0x20000000));
+        mToolbarTitle.setTextSize(home ? 20 : 22);
         if (target != -1 && !mBackRegistered) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, mNavigateBack);
@@ -1028,7 +1040,7 @@ public class SettingsActivity extends Activity {
                 + "even mid-game.");
 
         LinearLayout row = labelledRow(root, "Enable for listed games");
-        final Switch main = mUi.toggle();
+        final MaterialSwitch main = mUi.toggle();
         main.setChecked(Prop.getBool(GamePostProcessing.PROP_ENABLED, GamePostProcessing.DEF_ENABLED));
         row.addView(main);
 
@@ -1053,7 +1065,7 @@ public class SettingsActivity extends Activity {
         root.addView(box);
 
         LinearLayout interpRow = labelledRow(box, "Frame interpolation");
-        Switch interp = mUi.toggle();
+        MaterialSwitch interp = mUi.toggle();
         interp.setChecked(Prop.getBool(GamePostProcessing.PROP_INTERP, GamePostProcessing.DEF_INTERP));
         interp.setOnCheckedChangeListener((v, on) -> {
             Prop.set(GamePostProcessing.PROP_INTERP, on ? "1" : "0");
@@ -1090,7 +1102,7 @@ public class SettingsActivity extends Activity {
                 + "it also applies mid-game.");
 
         LinearLayout allRow = labelledRow(box, "Try it on every game");
-        Switch all = mUi.toggle();
+        MaterialSwitch all = mUi.toggle();
         all.setChecked(Prop.getBool(GamePostProcessing.PROP_ALLGAME, GamePostProcessing.DEF_ALLGAME));
         all.setOnCheckedChangeListener((v, on) -> {
             Prop.set(GamePostProcessing.PROP_ALLGAME, on ? "1" : "0");
@@ -1237,7 +1249,7 @@ public class SettingsActivity extends Activity {
             final boolean listed = GamePostProcessing.isListed(pkg);
             LinearLayout row = labelledRow(list, r.getKey());
             ((TextView) row.getChildAt(0)).setTextSize(14);
-            final Switch sw = mUi.toggle();
+            final MaterialSwitch sw = mUi.toggle();
             final Boolean d = GamePostProcessing.decide(this, pkg);
             sw.setChecked(d != null && d);
             sw.setOnCheckedChangeListener((v, on) -> {
@@ -1501,7 +1513,7 @@ public class SettingsActivity extends Activity {
         // The switch, not a bare button: RKP has an ongoing cost (rkpdapp wakes the phone daily to
         // top up its key pool), so it must be something the user can turn back off.
         LinearLayout swRow = labelledRow(root, "Remote key provisioning");
-        final Switch sw = mUi.toggle();
+        final MaterialSwitch sw = mUi.toggle();
         sw.setChecked(Rkp.isEnabled());
         swRow.addView(sw);
 
@@ -1747,39 +1759,22 @@ public class SettingsActivity extends Activity {
     private void triggerBuzzRow(LinearLayout root) {
         final String key = "persist.sys.rm.trig_haptic";
         final int min = 5, max = 60;
-        final TextView label = mUi.bodyText();
-        label.setTextSize(13);
         final int cur = clamp(parseInt(Prop.get(key, "0"), 0), 0, max);
-        label.setText(buzzLabel(cur));
-        root.addView(label);
-        SeekBar bar = mUi.slider();
-        bar.setMax(max);
-        bar.setProgress(cur);
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            private int value(SeekBar s) {   // under half the minimum = off
-                final int p = s.getProgress();
-                return p * 2 < min ? 0 : Math.max(min, p);
-            }
-            public void onProgressChanged(SeekBar s, int p, boolean u) { label.setText(buzzLabel(value(s))); }
-            public void onStartTrackingTouch(SeekBar s) {}
-            public void onStopTrackingTouch(SeekBar s) {
-                final int ms = value(s);
-                s.setProgress(ms);
-                Prop.set(key, Integer.toString(ms));
-                if (ms == 0) return;
-                final android.os.Vibrator vib = getSystemService(android.os.Vibrator.class);
-                if (vib != null) {   // let the user feel what they picked
-                    vib.vibrate(android.os.VibrationEffect.createOneShot(ms,
-                            android.os.VibrationEffect.DEFAULT_AMPLITUDE));
-                }
-            }
-        });
-        root.addView(bar);
+        mUi.slider(root, "Trigger vibration", max, cur,
+                p -> p * 2 < min ? 0 : Math.max(min, p),
+                ms -> ms == 0 ? "Off" : ms + " ms",
+                ms -> {
+                    Prop.set(key, Integer.toString(ms));
+                    if (ms == 0) return;
+                    final android.os.Vibrator vib = getSystemService(android.os.Vibrator.class);
+                    if (vib != null) {
+                        vib.vibrate(android.os.VibrationEffect.createOneShot(ms,
+                                android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+                    }
+                });
     }
 
-    private static String buzzLabel(int ms) {
-        return "Trigger vibration: " + (ms == 0 ? "off" : ms + " ms");
-    }
+
 
     /**
      * Fan speed while fast charging: Off / Auto / 1..5.
@@ -1863,12 +1858,9 @@ public class SettingsActivity extends Activity {
     // ---------- RGB zone: effect + color spinners -> "0x[POS][EEE][CCC]" ----------
     // vendor_init (redmagic_hw_arm.rc) writes this value to the aw22xxx effect node.
     private void ledZone(LinearLayout root, String title, final String key, final int position) {
-        TextView t = mUi.bodyText(); t.setTextSize(15); t.setText(title);
-        t.setPadding(0, dp(8), 0, 0);
-        root.addView(t);
-
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        header(root, title);
+        LinearLayout effectRow = labelledRow(root, "Lighting effect");
+        LinearLayout colorRow = labelledRow(root, "Lighting color");
 
         int fxIdx = 0, colIdx = 0;   // restore spinners from stored 0xP EEE CCC
         String v = Prop.get(key, "").trim();
@@ -1899,9 +1891,8 @@ public class SettingsActivity extends Activity {
         fx.setOnItemSelectedListener(apply);
         col.setOnItemSelectedListener(apply);
 
-        row.addView(fx, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        row.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        root.addView(row);
+        effectRow.addView(fx);
+        colorRow.addView(col);
     }
 
     // ---------- magic slider (stock Settings.System key) ----------
@@ -2002,20 +1993,10 @@ public class SettingsActivity extends Activity {
     // ---------- haptics: intensity + test ----------
     private void haptics(LinearLayout root) {
         final String key = "persist.sys.rm.haptic_ms";
-        final TextView label = mUi.bodyText();
-        label.setTextSize(13);
         int cur = parseInt(Prop.get(key, "40"), 40);
-        label.setText("Test pulse: " + cur + " ms");
-        root.addView(label);
-        SeekBar bar = mUi.slider();
-        bar.setMax(200);
-        bar.setProgress(clamp(cur, 5, 200));
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar s, int p, boolean u) { label.setText("Test pulse: " + Math.max(5, p) + " ms"); }
-            public void onStartTrackingTouch(SeekBar s) {}
-            public void onStopTrackingTouch(SeekBar s) { Prop.set(key, Integer.toString(Math.max(5, s.getProgress()))); }
-        });
-        root.addView(bar);
+        mUi.slider(root, "Test pulse", 200, clamp(cur, 5, 200),
+                p -> Math.max(5, p), p -> p + " ms",
+                p -> Prop.set(key, Integer.toString(p)));
         Button test = mUi.button();
         test.setText("Test buzz");
         test.setOnClickListener(v -> {
@@ -2114,7 +2095,7 @@ public class SettingsActivity extends Activity {
 
     private void logCaptureSection(LinearLayout root) {
         LinearLayout row = labelledRow(root, "\"Capture log\" in the power menu");
-        final Switch sw = mUi.toggle();
+        final MaterialSwitch sw = mUi.toggle();
         sw.setChecked(LogCapture.enabled(this));
         sw.setOnCheckedChangeListener((v, on) ->
                 Settings.Secure.putInt(getContentResolver(), LogCapture.SETTING_ENABLED, on ? 1 : 0));
@@ -2145,7 +2126,7 @@ public class SettingsActivity extends Activity {
                 + "names, notification text and similar \u2014 look through one before posting it publicly.");
 
         LinearLayout keep = labelledRow(root, "Keep logs on storage (for bug reports)");
-        final Switch ks = mUi.toggle();
+        final MaterialSwitch ks = mUi.toggle();
         ks.setChecked(LogPersist.enabled());
         ks.setOnCheckedChangeListener((v, on) -> LogPersist.set(on));
         keep.addView(ks);
@@ -2351,7 +2332,7 @@ public class SettingsActivity extends Activity {
 
     private void secureSwitch(LinearLayout root, String title, final String key, boolean def) {
         LinearLayout row = labelledRow(root, title);
-        Switch sw = mUi.toggle();
+        MaterialSwitch sw = mUi.toggle();
         sw.setChecked(android.provider.Settings.Secure.getInt(getContentResolver(), key,
                 def ? 1 : 0) != 0);
         sw.setOnCheckedChangeListener((v, on) -> android.provider.Settings.Secure.putInt(
@@ -2361,7 +2342,7 @@ public class SettingsActivity extends Activity {
 
     private void desktopRow(LinearLayout root) {
         LinearLayout row = labelledRow(root, "Desktop on the phone screen");
-        final Switch sw = mUi.toggle();
+        final MaterialSwitch sw = mUi.toggle();
         sw.setChecked(DesktopIntegration.isOnDeviceDesktopEnabled(this));
         sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             private boolean mReverting;
@@ -2414,21 +2395,21 @@ public class SettingsActivity extends Activity {
 
     private void otpSmsSection(LinearLayout root) {
         LinearLayout row = labelledRow(root, "Detect verification codes in SMS");
-        final Switch master = mUi.toggle();
+        final MaterialSwitch master = mUi.toggle();
         final boolean masterOn = Settings.Secure.getInt(getContentResolver(), OTP_ENABLED, 1) != 0;
         master.setChecked(masterOn);
         row.addView(master);
 
         final LinearLayout autoRow = labelledRow(root,
                 "Auto-copy the code to the clipboard (keyboard suggests it as the paste value)");
-        final Switch auto = mUi.toggle();
+        final MaterialSwitch auto = mUi.toggle();
         auto.setChecked(Settings.Secure.getInt(getContentResolver(), OTP_AUTOCOPY, 1) != 0);
         auto.setOnCheckedChangeListener((v, on) ->
                 Settings.Secure.putInt(getContentResolver(), OTP_AUTOCOPY, on ? 1 : 0));
         autoRow.addView(auto);
 
         final LinearLayout notifyRow = labelledRow(root, "Also show a RedMagic \"Copy code\" notification");
-        final Switch notify = mUi.toggle();
+        final MaterialSwitch notify = mUi.toggle();
         notify.setChecked(secureOn(OTP_NOTIFY));
         notify.setOnCheckedChangeListener((v, on) ->
                 Settings.Secure.putInt(getContentResolver(), OTP_NOTIFY, on ? 1 : 0));
@@ -2473,7 +2454,7 @@ public class SettingsActivity extends Activity {
             return;
         }
         LinearLayout row = labelledRow(root, "Auto-record VoIP calls");
-        final Switch master = mUi.toggle();
+        final MaterialSwitch master = mUi.toggle();
         master.setChecked(secureOn(VOIPREC_ENABLED));
         master.setOnCheckedChangeListener((v, on) -> {
             if (!on) {
@@ -2634,7 +2615,7 @@ public class SettingsActivity extends Activity {
 
     private void privacySection(LinearLayout root) {
         LinearLayout row = labelledRow(root, "Privacy guard");
-        final Switch master = mUi.toggle();
+        final MaterialSwitch master = mUi.toggle();
         master.setChecked(PrivacyGuard.enabled());
         master.setOnCheckedChangeListener((v, on) -> PrivacyGuard.setEnabled(getApplicationContext(), on));
         row.addView(master);
@@ -2648,7 +2629,7 @@ public class SettingsActivity extends Activity {
                 + "survive reboots and app updates; also on the Privacy guard Quick Settings tile.");
 
         LinearLayout autoRow = labelledRow(root, "Auto-guard newly installed apps");
-        final Switch auto = mUi.toggle();
+        final MaterialSwitch auto = mUi.toggle();
         auto.setChecked(PrivacyGuard.autoEnabled());
         auto.setOnCheckedChangeListener((v, on) -> {
             PrivacyGuard.setAutoEnabled(getApplicationContext(), on);
@@ -2659,7 +2640,7 @@ public class SettingsActivity extends Activity {
                 + "blocked, so a new app gets nothing until you tick what it may use below.");
 
         LinearLayout callRow = labelledRow(root, "Calls just work");
-        final Switch calls = mUi.toggle();
+        final MaterialSwitch calls = mUi.toggle();
         calls.setChecked(PrivacyGuard.callAware());
         calls.setOnCheckedChangeListener((v, on) -> PrivacyGuard.setCallAware(getApplicationContext(), on));
         callRow.addView(calls);
@@ -2670,7 +2651,7 @@ public class SettingsActivity extends Activity {
                 + "in its editor.");
 
         LinearLayout backoffRow = labelledRow(root, "Back off repeated alerts");
-        final Switch backoff = mUi.toggle();
+        final MaterialSwitch backoff = mUi.toggle();
         backoff.setChecked(PrivacyGuard.backoff());
         backoff.setOnCheckedChangeListener((v, on) -> PrivacyGuard.setBackoff(getApplicationContext(), on));
         backoffRow.addView(backoff);
@@ -2696,7 +2677,7 @@ public class SettingsActivity extends Activity {
 
     private void screenshotSection(LinearLayout root) {
         LinearLayout copyRow = labelledRow(root, "Copy every screenshot to the clipboard");
-        final Switch autoCopy = mUi.toggle();
+        final MaterialSwitch autoCopy = mUi.toggle();
         autoCopy.setChecked(Settings.Secure.getInt(getContentResolver(), "rm_screenshot_autocopy", 1) != 0);
         autoCopy.setOnCheckedChangeListener((v, on) ->
                 Settings.Secure.putInt(getContentResolver(), "rm_screenshot_autocopy", on ? 1 : 0));
@@ -2827,7 +2808,7 @@ public class SettingsActivity extends Activity {
                 }));
     }
 
-    private void showGuardedAppsManager(final Switch master) {
+    private void showGuardedAppsManager(final MaterialSwitch master) {
         final int pad = dp(16);
         final LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -3124,7 +3105,7 @@ public class SettingsActivity extends Activity {
                 + "Quick Settings tile, or let game mode do it.");
         {
             LinearLayout row = labelledRow(root, "Separate while gaming");
-            Switch sw = mUi.toggle();
+            MaterialSwitch sw = mUi.toggle();
             sw.setChecked(Prop.getBool(ChargeSeparation.PROP_GAME, true));
             sw.setOnCheckedChangeListener((v, on) -> {
                 Prop.set(ChargeSeparation.PROP_GAME, on ? "1" : "0");
@@ -3202,7 +3183,7 @@ public class SettingsActivity extends Activity {
 
     private void chargeCoolSwitch(LinearLayout root, String title) {
         LinearLayout row = labelledRow(root, title);
-        Switch sw = mUi.toggle();
+        MaterialSwitch sw = mUi.toggle();
         sw.setChecked(Prop.getBool(ChargeCooling.PROP_ENABLED, true));
         sw.setOnCheckedChangeListener((v, on) -> {
             Prop.set(ChargeCooling.PROP_ENABLED, on ? "1" : "0");
@@ -3214,7 +3195,7 @@ public class SettingsActivity extends Activity {
 
     private void rmSwitch(LinearLayout root, String title, final String key, boolean def) {
         LinearLayout row = labelledRow(root, title);
-        Switch sw = mUi.toggle();
+        MaterialSwitch sw = mUi.toggle();
         sw.setChecked(Prop.getBool(key, def));
         sw.setOnCheckedChangeListener((v, on) -> { Prop.set(key, on ? "1" : "0"); bumpRev(); });
         row.addView(sw);
@@ -3226,7 +3207,7 @@ public class SettingsActivity extends Activity {
 
     private void addSwitch(LinearLayout root, String title, final String key, boolean def) {
         LinearLayout row = labelledRow(root, title);
-        Switch sw = mUi.toggle();
+        MaterialSwitch sw = mUi.toggle();
         sw.setChecked(Prop.getBool(key, def));
         sw.setOnCheckedChangeListener((v, on) -> Prop.set(key, on ? "1" : "0"));
         row.addView(sw);
@@ -3234,26 +3215,16 @@ public class SettingsActivity extends Activity {
 
     private void loudnessGain(LinearLayout root) {
         final String key = "persist.sys.loudness_gain_mb";
-        final TextView label = mUi.bodyText();
-        label.setTextSize(13);
         int cur = parseInt(Prop.get(key, "1000"), 1000);
-        label.setText(getString(R.string.loudness_gain) + ": +" + (cur / 100) + " dB");
-        root.addView(label);
-        SeekBar bar = mUi.slider();
-        bar.setMax(10);
-        bar.setProgress(clamp(cur / 100, 0, 10));
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar s, int p, boolean u) { label.setText(getString(R.string.loudness_gain) + ": +" + p + " dB"); }
-            public void onStartTrackingTouch(SeekBar s) {}
-            public void onStopTrackingTouch(SeekBar s) {
-                Prop.set(key, Integer.toString(s.getProgress() * 100));
-                if (Prop.getBool("persist.sys.loudness.enabled", false)) {
-                    Prop.set("persist.sys.loudness.enabled", "0");
-                    Prop.set("persist.sys.loudness.enabled", "1");
-                }
-            }
-        });
-        root.addView(bar);
+        mUi.slider(root, getString(R.string.loudness_gain), 10, clamp(cur / 100, 0, 10),
+                p -> p, p -> "+" + p + " dB",
+                p -> {
+                    Prop.set(key, Integer.toString(p * 100));
+                    if (Prop.getBool("persist.sys.loudness.enabled", false)) {
+                        Prop.set("persist.sys.loudness.enabled", "0");
+                        Prop.set("persist.sys.loudness.enabled", "1");
+                    }
+                });
     }
 
     private void bumpRev() { Prop.set("sys.rm.settings_rev", Long.toString(System.currentTimeMillis())); }
@@ -3264,7 +3235,7 @@ public class SettingsActivity extends Activity {
 
     private void dozeOffline(LinearLayout root) {
         LinearLayout row = labelledRow(root, "Sleep harder when offline");
-        Switch sw = mUi.toggle();
+        MaterialSwitch sw = mUi.toggle();
         sw.setChecked(Prop.getBool(OfflineDoze.KEY_ENABLED, OfflineDoze.DEF_ENABLED));
         sw.setOnCheckedChangeListener((v, on) -> {
             Prop.set(OfflineDoze.KEY_ENABLED, on ? "1" : "0");

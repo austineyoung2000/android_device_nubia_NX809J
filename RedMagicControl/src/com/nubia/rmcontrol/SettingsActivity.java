@@ -76,12 +76,6 @@ public class SettingsActivity extends Activity {
         getWindow().setDecorFitsSystemWindows(false);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
-        android.view.WindowInsetsController bars = getWindow().getInsetsController();
-        if (bars != null) {
-            int light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                    | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-            bars.setSystemBarsAppearance(mUi.night ? 0 : light, light);
-        }
         int pad = dp(16);
         LinearLayout cooling  = newPage(pad);
         LinearLayout lighting = newPage(pad);
@@ -325,6 +319,7 @@ public class SettingsActivity extends Activity {
 
         setContentView(buildHub(new LinearLayout[]{cooling, battery, gaming, lighting,
                 controls, touch, display, audio, privacy, wake, system}));
+        updateSystemBarAppearance();
         setTitle(R.string.app_name);
         if (b != null) {
             int previous = b.getInt("rm_hub_page", -1);
@@ -334,6 +329,26 @@ public class SettingsActivity extends Activity {
         }
 
         maybeOpenPrivacyEditor(getIntent());
+    }
+
+    /**
+     * The PhoneWindow decor is installed by setContentView. Obtain the controller
+     * from that view, which safely returns null until attached, then retry once
+     * the activity receives focus. Only the icon appearance is changed.
+     */
+    private void updateSystemBarAppearance() {
+        final android.view.WindowInsetsController bars =
+                getWindow().getDecorView().getWindowInsetsController();
+        if (bars == null) return;
+        final int light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        bars.setSystemBarsAppearance(mUi.night ? 0 : light, light);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && mUi != null) updateSystemBarAppearance();
     }
 
     @Override

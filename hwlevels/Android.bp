@@ -8,7 +8,8 @@
 // enforcing split as dt2w_uewake_arm.rc / fp_uewake_arm.rc.
 prebuilt_etc {
     name: "redmagic_hw_arm.rc",
-    src: "redmagic_hw_arm.rc",
+    src: "redmagic_hw_arm_parity.rc",
+    filename: "redmagic_hw_arm.rc",
     sub_dir: "init",
     device_specific: true,
 }

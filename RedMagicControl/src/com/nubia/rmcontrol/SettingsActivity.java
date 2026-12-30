@@ -2176,6 +2176,13 @@ public class SettingsActivity extends Activity {
                 : "Reset failed — see log", Toast.LENGTH_LONG).show();
     }
 
+    private void refreshBatteryStatsSchedule() {
+        // Settings and RedMagicControl both use android.uid.system. The receiver is NOT exported.
+        sendBroadcast(new android.content.Intent("com.android.settings.battery.action.NX809J_RESCHEDULE")
+                .setClassName("com.android.settings",
+                        "com.android.settings.fuelgauge.batteryusage.PeriodicJobReceiver"));
+    }
+
     private void batteryStatsRow(LinearLayout root) {
         final String key = "persist.sys.rm.batteryjob_hours";
         // Default 6h, not stock hourly: this alarm is the single largest idle waker and Doze is
@@ -2203,6 +2210,7 @@ public class SettingsActivity extends Activity {
         sp.setOnItemSelectedListener(new SimpleSel() {
             @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
                 Prop.set(key, vals[pos]);
+                refreshBatteryStatsSchedule();
                 expl.setText(why[pos]);
             }
         });
@@ -3240,6 +3248,7 @@ public class SettingsActivity extends Activity {
         sw.setOnCheckedChangeListener((v, on) -> {
             Prop.set(OfflineDoze.KEY_ENABLED, on ? "1" : "0");
             OfflineDoze.reapply(this);
+            refreshBatteryStatsSchedule();
             setBatteryStatsVisible(on);
         });
         row.addView(sw);

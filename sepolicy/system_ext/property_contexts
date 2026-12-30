@@ -4,8 +4,8 @@
 # DT2W arm-request bridge: the dt2w_uewake coredomain daemon pulses this 0->1 to
 # ask the odm/vendor_init dt2w_uewake.rc action to write the vendor syna_proc
 # gesture node. dt2w_uewake sets it; init reads/triggers on it. See dt2w_uewake.te.
-sys.dt2w.arm    u:object_r:dt2w_prop:s0
-sys.fp.arm                 u:object_r:fp_wake_prop:s0
+sys.dt2w.arm    u:object_r:nx809j_dt2w_arm_prop:s0 exact bool
+sys.fp.arm                 u:object_r:nx809j_fp_arm_prop:s0 exact bool
 persist.sys.fp_wake        u:object_r:fp_wake_prop:s0
 persist.sys.loudness       u:object_r:loudness_prop:s0
 persist.sys.fan.level      u:object_r:nx809j_manual_cooling_prop:s0 exact string
@@ -33,3 +33,19 @@ persist.sys.rm.chargecool.fan    u:object_r:nx809j_charge_cooling_prop:s0 exact 
 # Battery controller-private state (volatile; specific mappings override sys.rm. prefix).
 sys.rm.battery.limit_hold u:object_r:nx809j_charge_control_prop:s0 exact bool
 sys.rm.battery.owned_hold u:object_r:nx809j_charge_control_prop:s0 exact bool
+
+# Exact NX809J parity bridge (system-owned, vendor_init read-only).
+persist.sys.rm.trigger_left u:object_r:nx809j_odm_controls_prop:s0 exact string
+persist.sys.rm.trigger_right u:object_r:nx809j_odm_controls_prop:s0 exact string
+persist.sys.rm.edge_reject u:object_r:nx809j_odm_controls_prop:s0 exact string
+persist.sys.rm.gamegpu.mhz u:object_r:nx809j_odm_controls_prop:s0 exact string
+sys.rm.haptic_test u:object_r:nx809j_odm_controls_prop:s0 exact string
+persist.sys.rm.haptic_ms u:object_r:nx809j_odm_controls_prop:s0 exact string
+persist.sys.rm.gametouch.rate u:object_r:nx809j_odm_controls_prop:s0 exact string
+sys.rm.game_front u:object_r:nx809j_game_session_prop:s0 exact bool
+sys.rm.game_perf u:object_r:nx809j_game_session_prop:s0 exact bool
+sys.rm.hw.fan u:object_r:nx809j_effective_hw_prop:s0 exact string
+sys.rm.hw.pump u:object_r:nx809j_effective_hw_prop:s0 exact string
+sys.rm.hw.touch u:object_r:nx809j_effective_hw_prop:s0 exact string
+persist.sys.dt2w.enabled u:object_r:nx809j_dt2w_arm_prop:s0 exact bool
+persist.sys.fp_wake.enabled u:object_r:nx809j_fp_arm_prop:s0 exact bool

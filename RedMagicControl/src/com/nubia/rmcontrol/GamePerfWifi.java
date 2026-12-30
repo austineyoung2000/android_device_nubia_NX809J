@@ -10,7 +10,7 @@ import android.util.Log;
 /**
  * "Max WiFi" while a game is running.
  *
- * GameSpace flips {@code persist.sys.power_mode_perf} to 1 when a listed game is in
+ * GameSpace flips {@code sys.rm.game_perf} to 1 when a listed game is in
  * the foreground and back to 0 on exit. gameperfd already pins CPU/GPU/fan/pump and
  * steers the WLAN IRQs to a gold core. The one latency lever it could not add is
  * WiFi power-save: the radio otherwise sleeps between packets, which is what spikes
@@ -29,7 +29,7 @@ import android.util.Log;
 final class GamePerfWifi {
 
     private static final String TAG = "RMControl";
-    private static final String PROP = "persist.sys.power_mode_perf";
+    private static final String PROP = "sys.rm.game_perf";
 
     /** How often we re-read the property. A property read is a shared-memory read, not IPC. */
     private static final long POLL_MS = 2000L;
@@ -69,7 +69,7 @@ final class GamePerfWifi {
         // this process on this device -- the same thing SliderWatcher documents (verified
         // 2026-08-20, ten physical slides, zero callbacks). Relying on it alone is why max-wifi
         // silently never engaged: verified 2026-08-29 on the 20260829 build, flipping
-        // persist.sys.power_mode_perf 0->1 produced no callback, no log and no WifiLock.
+        // sys.rm.game_perf 0->1 produced no callback, no log and no WifiLock.
         try {
             SystemProperties.addChangeCallback(sync);
         } catch (Throwable t) {

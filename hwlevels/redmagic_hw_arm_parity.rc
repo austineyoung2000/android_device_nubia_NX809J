@@ -1,0 +1,284 @@
+# NX809J experimental parity overlay; original ODM V3 inputs remain unchanged.
+# RedMagic fan + liquid-cooling level application (vendor_init half, /odm).
+#
+# The RedMagicControl QS tiles cycle a level and write a persist prop:
+#   persist.sys.fan.level      0..5  (Off + 5 fan speeds)
+#   persist.sys.cooling.level  0..3  (Off + 3 micropump speeds)
+# Those props are a coredomain system_app write, allowed via rm_hw_prop
+# (sepolicy/system_ext). They are CONSUMED here, in vendor_init, which the stock
+# vendor policy already permits to write the vendor hardware nodes
+# (/sys/kernel/fan, /proc/driver/micropump/*) — the same enforcing split dt2w and
+# fp_uewake use for the syna_proc gesture nodes. This file carries NO service
+# block. persist.* triggers also fire when persisted props load at boot, so the
+# last-set fan/cooling level is restored automatically after a reboot.
+
+# ---- Cooling fan: Off + 5 speeds ----
+# fan_speed_level (0-5) is the ONLY control we drive. Measured on hardware 2026-08-16:
+#   L1 2240  L2 5000  L3 13193  L4 16240  L5 19467 rpm  — distinct and monotonic.
+# Do NOT also write fan_speed_pwm. Writing it after the level makes the driver's own
+# rpm watchdog see a mismatch and shut the fan down; at L5 it collapsed 19475 -> 40 rpm:
+#   [NB_FAN] nb_fan_rpm_check: fan level=5 rpm=40 error! NB.0 reset fan !
+#   [NB_FAN] nb_fan_power_set: close fan power!
+# which is the "level 5 turns the fan off, 4 is max" report (XDA). fan_speed_pwm also
+# returns -EIO on read, so the earlier "0-100 duty percent" note was wrong.
+on property:sys.rm.hw.fan=0
+    write /sys/kernel/fan/fan_speed_level 0
+    write /sys/kernel/fan/fan_enable 0
+
+on property:sys.rm.hw.fan=1
+    write /sys/kernel/fan/fan_enable 1
+    write /sys/kernel/fan/fan_speed_level 1
+
+on property:sys.rm.hw.fan=2
+    write /sys/kernel/fan/fan_enable 1
+    write /sys/kernel/fan/fan_speed_level 2
+
+on property:sys.rm.hw.fan=3
+    write /sys/kernel/fan/fan_enable 1
+    write /sys/kernel/fan/fan_speed_level 3
+
+on property:sys.rm.hw.fan=4
+    write /sys/kernel/fan/fan_enable 1
+    write /sys/kernel/fan/fan_speed_level 4
+
+on property:sys.rm.hw.fan=5
+    write /sys/kernel/fan/fan_enable 1
+    write /sys/kernel/fan/fan_speed_level 5
+
+# ---- Liquid cooling (micropump): Off + 3 distinct speeds ----
+# The pump tach quantises to ~3 tiers; speed 2 / 5 / 8 land on the distinct
+# readback steps (0 / 3 / 6) so Low/Med/High are perceptibly different.
+# Micropump = ON/OFF (piezo AWP1921). It only physically circulates coolant at
+# high drive speed (~30) — lower values energize the piezo but don't move fluid.
+on property:sys.rm.hw.pump=0
+    write /proc/driver/micropump/enable 0
+
+on property:sys.rm.hw.pump=1
+    write /proc/driver/micropump/freq 4
+    write /proc/driver/micropump/enable 1
+    write /proc/driver/micropump/speed 90
+
+# ---- Shoulder triggers (SAR capacitive) ----
+# aw9620x mode_operation (from the vendor aw9620x.ko, 2026-09-27): 0 = no-op
+# (only records the number), 1 = scanning (REG_WST 0x1000000, reports KEY_F7/F8),
+# 2 = REG_WST 0x3000000, which written from sysfs leaves the channel FROZEN (no
+# scan, no IRQ -- measured 10-28; the 09-27 note called it "active"), 3 = stopped
+# (REG_WST 0x0, no events). The stock rc's
+# "1 = off" never silenced anything. sar0 (i2c 9-0013) is the LEFT trigger
+# (F7 -> BUTTON_L1), sar1 (20-0012) the RIGHT (F8 -> BUTTON_R1), as held for games
+# (labelled the wrong way round until 2026-12-17).
+#
+# The triggers are live ONLY while a GameSpace-listed game is in front
+# (sys.rm.game_front=1, set/cleared by GameStateDispatcher for every listed game
+# whatever its game mode): outside games BUTTON_R1/L1 leak into whatever is
+# focused (Chromium pages history back/forward on them). Each side's persist
+# switch gates it on top (defaulted to 1 in device.mk). This used to key on
+# persist.sys.power_mode_perf, which GameSpace only sets for games in
+# Performance mode -- games added by hand default to Standard, so the
+# triggers never armed (XDA #363/#384/#385).
+# Arm with mode 1, NOT 2: measured 10-28 on the daily, mode 2 (REG_WST 0x3000000) freezes the
+# channel -- raw/diff never change and aw9620x_irq never fires, whatever mode came before --
+# while mode 1 (REG_WST 0x1000000) scans: squeezes reach diff ~60k-100k and raise the IRQ.
+# The 09-27 decode had 1 and 2 the wrong way round (only 3 = stopped was right).
+on property:sys.rm.game_front=1 && property:persist.sys.rm.trigger_left=1
+    write /sys/class/leds/sar0/mode_operation 1
+on property:sys.rm.game_front=1 && property:persist.sys.rm.trigger_right=1
+    write /sys/class/leds/sar1/mode_operation 1
+on property:sys.rm.game_front=0
+    write /sys/class/leds/sar1/mode_operation 3
+    write /sys/class/leds/sar0/mode_operation 3
+on property:persist.sys.rm.trigger_left=0
+    write /sys/class/leds/sar0/mode_operation 3
+on property:persist.sys.rm.trigger_right=0
+    write /sys/class/leds/sar1/mode_operation 3
+# The rules above fire at ~3.6 s, but the firmware load finishes ~3 s later
+# and aw9620x_en_active re-arms both chips; no game is in front this early,
+# so stop them again once the boot is done (power_mode_perf is normalised to
+# 0 at boot anyway, but a value that does not CHANGE fires no trigger).
+on property:sys.boot_completed=1
+    write /sys/class/leds/sar1/mode_operation 3
+    write /sys/class/leds/sar0/mode_operation 3
+
+# ---- Edge-touch rejection (anti-grip); off = full-edge for back gesture ----
+on property:persist.sys.rm.edge_reject=1
+    write /proc/touchscreen/edge_report_limit algo_open:1
+on property:persist.sys.rm.edge_reject=0
+    write /proc/touchscreen/edge_report_limit algo_open:0
+
+# ---- Haptic test pulse (app bumps sys.rm.haptic_test after setting haptic_ms) ----
+on property:sys.rm.haptic_test=*
+    write /sys/class/leds/zte_vibrator/duration ${persist.sys.rm.haptic_ms}
+    write /sys/class/leds/zte_vibrator/activate 1
+
+# ---- RGB lighting (app writes the final 0x[ZONE]00[MODE]00[COLOR] per zone) ----
+# LED needs the fan power rail. SOLVED 2026-08-27, verified on hardware: the aw22xxx
+# driver accepts effect+cfg and reports full success (fwname resolved, cfg loaded, cfg
+# update complete, run_state set) while lighting NOTHING, unless
+# /sys/kernel/fan/fan_enable is 1 first. That is why this looked "wired but dead" for so
+# long -- there is no error anywhere to find. Documented in the r/RedMagic hardware
+# guide: "The fan power rail must be enabled before LED commands will work. The fan
+# motor doesn't need to be spinning -- just the enable signal."
+# We raise the rail only; fan_speed_level is untouched, so the fan does NOT spin.
+on property:persist.sys.rm.led.logo=* && property:persist.sys.rm.lights_quiet=0
+    write /sys/kernel/fan/fan_enable 1
+    write /sys/class/leds/aw22xxx_led/effect ${persist.sys.rm.led.logo}
+    write /sys/class/leds/aw22xxx_led/cfg 1
+on property:persist.sys.rm.led.shoulder=* && property:persist.sys.rm.lights_quiet=0
+    write /sys/kernel/fan/fan_enable 1
+    write /sys/class/leds/aw22xxx_led/effect ${persist.sys.rm.led.shoulder}
+    write /sys/class/leds/aw22xxx_led/cfg 1
+on property:persist.sys.rm.led.fan=* && property:persist.sys.rm.lights_quiet=0
+    write /sys/kernel/fan/fan_enable 1
+    write /sys/class/leds/aw22xxx_led/effect ${persist.sys.rm.led.fan}
+    write /sys/class/leds/aw22xxx_led/cfg 1
+
+# Fan/pump arbitration lives in hwcontrol; no other ODM action writes their speed or enable.
+
+# ---- Game mode GPU floor (baked in — NOT a module) ----
+# Adreno 840 DCVS on SM8850 lives entirely in the GMU. There is no /sys/class/devfreq
+# entry for the GPU and no governor to retune -- which is why the earlier hunt for a
+# control surface came up empty. The floor control is the GMU DCVS tunable
+#   /sys/class/kgsl/kgsl-3d0/gmu/dcvs_tunables/min_freq_mhz    (MHz; -1 resets)
+# reached through the `gmu` symlink adreno_sysfs.c:747 creates from the kgsl-3d0 device
+# onto the GMU platform device (soc/3d37000.qcom,gmu).
+#
+# This is the vendor-blessed lever, not a guess: targetresourceconfigs.xml remaps perf-HAL
+# opcode 0x4280C000 (GPU major 0xA, minor 0x3) onto exactly this node for canoe, overriding
+# the generic kgsl devfreq/min_freq that other targets use.
+#
+# Two reasons a plain vendor_init `write` is enough, where the CPU side needed a perf-lock
+# daemon (gameperfd) and therefore a KSU module:
+#   1. It does not decay. dcvs_tuning_store() latches the value in kernel state and, if the
+#      GMU is asleep, marks it .update=true so it is re-sent over HFI on the next slumber
+#      exit. Nothing has to stay alive holding a lock.
+#   2. It is uncontended. Nothing in the stock perf stack writes 0x4280C000 --
+#      perfboostsconfig.xml and qapeboostsconfig.xml only ever touch min_pwrlevel
+#      (0x42804000), mod_percent (0x42828000), touch_wake (0x42834000) and the step-down
+#      tunables. So no perflock release can clobber our value.
+# vendor_init may write it under enforcing with no new policy: AOSP already grants
+# `allow vendor_init { sysfs_type -sysfs_usermodehelper }:file rw_file_perms`, and the GMU
+# sysfs dir carries no vendor label (generic sysfs), so no odm .cil is needed. Good, since
+# a custom odm_sepolicy.cil bricks this device.
+#
+# Adreno 840 pwrlevels on THIS unit, read live from gpu_available_frequencies and
+# matching the fused speed bin (dtb qcom,gpu-pwrlevels-1, qcom,speed-bin 0xfc), MHz:
+#   1200 1050 967 902 826 726 646 578 539 500 461 422 382 342 282 222 191 160
+# NOTE the dtb contains 15 concatenated FDTs and four speed bins; `dtc` on the blob only
+# decodes the first, which tops out at 1050 and is NOT this unit's table.
+#
+# The kernel does not range-check this node (writing 9999 was accepted verbatim), so only
+# ever feed it real table entries. RedMagicControl offers -1 / 902 / 1050 / 1200.
+#
+# ⚠ A floor is NOT what limits this device. Measured 2026-08-27: the GPU already reaches
+# 1200 MHz unaided; the real limiter is thermal-engine's [SKIN_GPU_MONITOR], which caps
+# the GPU at 826 MHz once skin-msm-therm passes 40 C. A high floor fights that cap rather
+# than removing it -- which is exactly why the 1200 option carries a warning in the UI.
+# The profile prop carries the whole state: a MHz value, or -1 for Balanced (which is
+# also the kernel's own "reset this tunable" value). There is deliberately NO separate
+# enable flag -- an earlier version had one, and gating the RESET on it left the GPU
+# pinned at the previous profile's floor when the user switched to Balanced. Measured on
+# hardware 2026-08-27: switching to Balanced left min_freq_mhz stuck at 902.
+#
+# `=*` matches any non-empty value, and works inside a compound trigger (init's
+# Action::CheckPropertyTriggers, action.cpp ~199). So this fires both on game start and
+# immediately when the profile is changed while a game is already running. If the prop
+# has never been set it is empty, the trigger never fires, and the GPU keeps stock DCVS.
+on property:sys.rm.game_perf=1 && property:persist.sys.rm.gamegpu.mhz=-1
+    write /sys/class/kgsl/kgsl-3d0/gmu/dcvs_tunables/min_freq_mhz -1
+
+on property:sys.rm.game_perf=1 && property:persist.sys.rm.gamegpu.mhz=902
+    write /sys/class/kgsl/kgsl-3d0/gmu/dcvs_tunables/min_freq_mhz 902
+
+on property:sys.rm.game_perf=1 && property:persist.sys.rm.gamegpu.mhz=1050
+    write /sys/class/kgsl/kgsl-3d0/gmu/dcvs_tunables/min_freq_mhz 1050
+
+on property:sys.rm.game_perf=1 && property:persist.sys.rm.gamegpu.mhz=1200
+    write /sys/class/kgsl/kgsl-3d0/gmu/dcvs_tunables/min_freq_mhz 1200
+
+on property:sys.rm.game_perf=0
+    write /sys/class/kgsl/kgsl-3d0/gmu/dcvs_tunables/min_freq_mhz -1
+
+# ---- boot-time GPU floor reset ----
+# persist.sys.power_mode_perf SURVIVES REBOOTS. If it is left at 1 -- GameSpace killed
+# mid-game, force-stopped, battery died, or a manual setprop during testing -- then on the
+# next boot the "=1 && gamegpu.mhz=*" trigger above pins the floor, and the "=0" reset can
+# never fire because the value never CHANGES. The GPU then sits at the profile floor
+# forever, across reboots. Measured 2026-08-28: 902 MHz at 4% busy, ~22 mA of pure waste,
+# and the phone had been like that since the last benchmark run.
+# No game is ever running this early, so clearing unconditionally is always correct.
+# This is the safety net for when GameSpace never starts at all (disabled/not installed);
+# GameSpaceService.startGameSpace() also normalises the property itself on every boot.
+on property:sys.boot_completed=1
+    write /sys/class/kgsl/kgsl-3d0/gmu/dcvs_tunables/min_freq_mhz -1
+
+# ---- LED re-apply (fixes "selecting the same option does nothing") ----
+# init property triggers fire ONLY when the value CHANGES. So re-picking the effect/colour
+# a zone is already set to produced no write at all, and the LEDs appeared stuck --
+# verified 2026-08-27: commanding a value equal to the current prop logged nothing in the
+# aw22xxx driver. The app already bumps sys.rm.settings_rev (a timestamp, so it always
+# changes) on every settings edit, but nothing consumed it. Now we do.
+#
+# All three zones are written, then committed once: per the hardware guide, "each zone is
+# set independently -- write all zones before committing to apply them together".
+# Defaults are 0 (= m_led_off) so a zone the user never configured stays off.
+on property:sys.rm.settings_rev=* && property:persist.sys.rm.lights_quiet=0
+    write /sys/kernel/fan/fan_enable 1
+    write /sys/class/leds/aw22xxx_led/effect ${persist.sys.rm.led.logo:-0}
+    write /sys/class/leds/aw22xxx_led/effect ${persist.sys.rm.led.shoulder:-0}
+    write /sys/class/leds/aw22xxx_led/effect ${persist.sys.rm.led.fan:-0}
+    write /sys/class/leds/aw22xxx_led/cfg 1
+
+# ---- Fan-ring RGB follows the auto fan ----
+# hwcontrol publishes fan_rgb.active while the automatic fan is actually spinning, plus
+# fan_rgb.value = the user's own fan-ring colour/effect (or steady red if that zone is off).
+# It deliberately never writes persist.sys.rm.led.fan, so releasing just replays the user's
+# own value -- same shape as chargecool.active above, and there is no saved state to drift.
+on property:persist.sys.rm.fan_rgb.active=1 && property:persist.sys.rm.lights_quiet=0
+    write /sys/kernel/fan/fan_enable 1
+    write /sys/class/leds/aw22xxx_led/effect ${persist.sys.rm.fan_rgb.value:-0x3002001}
+    write /sys/class/leds/aw22xxx_led/cfg 1
+
+on property:persist.sys.rm.fan_rgb.active=0 && property:persist.sys.rm.lights_quiet=0
+    write /sys/kernel/fan/fan_enable 1
+    write /sys/class/leds/aw22xxx_led/effect ${persist.sys.rm.led.fan:-0}
+    write /sys/class/leds/aw22xxx_led/cfg 1
+
+# ---- Do Not Disturb: lights out (2026-09-08) ----
+# RedMagicControl (QuietLights) derives persist.sys.rm.lights_quiet = 1 while an interruption
+# filter other than "all" is active AND its "All lights off during Do Not Disturb" switch is on.
+# EVERY LED trigger above carries "&& property:persist.sys.rm.lights_quiet=0", so while quiet
+# nothing may relight a zone: not a colour edit, not settings_rev, not hwcontrol raising
+# fan_rgb.active when the auto fan spins up at night. Init evaluates a chained trigger whenever
+# ANY of its properties changes, so the moment lights_quiet drops back to 0 all the gated
+# actions re-fire in file order (user zones, settings_rev replay, then fan_rgb so a still-active
+# ring glow wins) -- restoring the user's own values with no state kept anywhere.
+# An UNSET property never matches "=0", so on the first boot after the update the zones would
+# stay dark until the app first ran; hwcontrol seeds lights_quiet=0 at its start when it is
+# unset (vendor_init cannot setprop rm_ctrl_prop -- see the chargecool note below).
+on property:persist.sys.rm.lights_quiet=1
+    write /sys/kernel/fan/fan_enable 1
+    write /sys/class/leds/aw22xxx_led/effect 0x1000000
+    write /sys/class/leds/aw22xxx_led/effect 0x2000000
+    write /sys/class/leds/aw22xxx_led/effect 0x3000000
+    write /sys/class/leds/aw22xxx_led/cfg 1
+
+# Charge separation writes are owned by the NX809J system_ext health service.
+# RedMagicControl publishes only the volatile session state and replug events.
+# No odm/vendor_init writer may override a Lineage charge-limit hold.
+
+# Firmware gaming touch mode. 0 means disabled; 1 is the original idle gear.
+on property:sys.rm.hw.touch=0
+    write /proc/touchscreen/tp_report_rate 1
+    write /proc/touchscreen/play_game 0
+on property:sys.rm.hw.touch=1
+    write /proc/touchscreen/play_game 1
+    write /proc/touchscreen/tp_report_rate 1
+on property:sys.rm.hw.touch=2
+    write /proc/touchscreen/play_game 1
+    write /proc/touchscreen/tp_report_rate 2
+on property:sys.rm.hw.touch=3
+    write /proc/touchscreen/play_game 1
+    write /proc/touchscreen/tp_report_rate 3
+on property:sys.rm.hw.touch=4
+    write /proc/touchscreen/play_game 1
+    write /proc/touchscreen/tp_report_rate 4

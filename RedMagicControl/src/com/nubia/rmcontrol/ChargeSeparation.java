@@ -25,7 +25,7 @@ import android.util.Log;
  * health service is the sole RR writer of the charge-enable node and combines
  * the session state with the independent Lineage charge-limit request.
  *
- * Effective = (manual tile on OR ("during game mode" AND persist.sys.power_mode_perf=1))
+ * Effective = (manual tile on OR ("during game mode" AND sys.rm.game_perf=1))
  *             AND battery above the minimum level
  *             AND not suspended by the screen-off timer.
  * The manual switch is a session thing (stock parity): it clears at boot and, by default,
@@ -46,7 +46,7 @@ final class ChargeSeparation {
     /** Effective state, consumed by the NX809J health HAL. Never restored across boot. */
     static final String PROP_ACTIVE     = "sys.rm.chargesep.active";
 
-    private static final String PROP_PERF = "persist.sys.power_mode_perf";
+    private static final String PROP_PERF = "sys.rm.game_perf";
     /**
      * Bumped whenever a charger is (re)attached while separation is active: init re-writes the
      * node (redmagic_hw_arm.rc). Init only acts on a CHANGE of .active, and the charger driver

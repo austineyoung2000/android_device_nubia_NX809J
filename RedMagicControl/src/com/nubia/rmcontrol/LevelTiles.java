@@ -34,7 +34,7 @@ final class LevelTiles {
 
     /** hwcontrol moves the level itself in Auto; piggyback on the battery broadcast to notice. */
     static void pollFan() {
-        final String now = Prop.get(FanTile.AUTO_KEY, "1") + "/" + Prop.get("persist.sys.fan.level", "0");
+        final String now = Prop.get(FanTile.AUTO_KEY, "1") + "/" + Prop.get("sys.rm.hw.fan", "0");
         if (now.equals(sFan)) return;
         sFan = now;
         request(FanTile.class);

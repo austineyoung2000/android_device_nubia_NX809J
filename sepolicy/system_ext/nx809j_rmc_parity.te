@@ -1,0 +1,30 @@
+# Exact-property bridge, never a vendor writer.
+system_restricted_prop(nx809j_odm_controls_prop)
+get_prop(vendor_init, nx809j_odm_controls_prop)
+set_prop(system_app, nx809j_odm_controls_prop)
+get_prop(hwcontrol, nx809j_odm_controls_prop)
+get_prop(trigger_map, nx809j_odm_controls_prop)
+
+system_restricted_prop(nx809j_game_session_prop)
+set_prop(system_server, nx809j_game_session_prop)
+get_prop(vendor_init, nx809j_game_session_prop)
+get_prop(system_app, nx809j_game_session_prop)
+get_prop(hwcontrol, nx809j_game_session_prop)
+get_prop(trigger_map, nx809j_game_session_prop)
+
+system_restricted_prop(nx809j_effective_hw_prop)
+set_prop(hwcontrol, nx809j_effective_hw_prop)
+get_prop(vendor_init, nx809j_effective_hw_prop)
+get_prop(system_app, nx809j_effective_hw_prop)
+
+# Exact wake-arm and enable keys. The existing daemon domains and all other
+# fingerprint settings retain their original internal property types.
+system_restricted_prop(nx809j_dt2w_arm_prop)
+get_prop(vendor_init, nx809j_dt2w_arm_prop)
+set_prop(dt2w_uewake, nx809j_dt2w_arm_prop)
+set_prop(system_app, nx809j_dt2w_arm_prop)
+
+system_restricted_prop(nx809j_fp_arm_prop)
+get_prop(vendor_init, nx809j_fp_arm_prop)
+set_prop(fp_uewake, nx809j_fp_arm_prop)
+set_prop(system_app, nx809j_fp_arm_prop)

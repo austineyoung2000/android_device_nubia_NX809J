@@ -37,20 +37,13 @@ import java.util.Set;
  *
  * Geometry is stock's: layout/fake_notch_anim = 120x120 px view, top-centre, marginTop 10 px,
  * drawable/black_circle = disc r=42 centred in it -> centre (608, 70) px, r=42 px on the
- * 1216x2688 panel. Stored in panel (rotation 0) coordinates and rotated with the display.
+ * 1216x2688 panel. Stored in panel (rotation 0) coordinates, rotated and scaled to the
+ * actual layout of the internal Max or High display mode.
  */
 final class UdcMask {
 
     private static final String TAG = "RMControl.UdcMask";
     private static final String OPT_OUT_PROP = "persist.sys.rm.udcmask";
-
-    private static final int PANEL_W = 1216;
-    private static final int PANEL_H = 2688;
-    private static final float CX = 608f;
-    private static final float CY = 70f;
-    // Stock uses r=42; measured on the panel (white screen, front-cam frame luminance): no disc 185,
-    // r=42 -> 93, r=50..55 -> 88..90, dark status bar baseline 86. 48 adds tolerance at no cost.
-    private static final float RADIUS = 48f;
 
     /** Apps that blank the sensor spot themselves (stock's ZTE_PACKAGE_NAME list). */
     private static final Set<String> SELF_MASKING = Set.of("com.android.camera", "com.zte.camera");
@@ -167,19 +160,22 @@ final class UdcMask {
         }
 
         @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            invalidate();
+        }
+
+        @Override
         protected void onDraw(Canvas canvas) {
             final Display d = getDisplay();
             final int rot = d == null ? Surface.ROTATION_0 : d.getRotation();
-            // Panel (rotation 0) -> current logical coordinates. The window is full-display, so
-            // logical (0,0) is the top-left corner of the rotated screen.
-            final float x, y;
-            switch (rot) {
-                case Surface.ROTATION_90:  x = CY;           y = PANEL_W - CX; break;
-                case Surface.ROTATION_180: x = PANEL_W - CX; y = PANEL_H - CY; break;
-                case Surface.ROTATION_270: x = PANEL_H - CY; y = CX;           break;
-                default:                   x = CX;           y = CY;           break;
-            }
-            canvas.drawCircle(x, y, RADIUS, mPaint);
+            // This is a full-display overlay. Use actual laid-out view pixels,
+            // not dp, display density or the fixed physical panel dimensions.
+            // Rotation is applied in native panel space before the uniform 7/8 scaling.
+            final float scale = d != null && d.getDisplayId() == Display.DEFAULT_DISPLAY
+                    ? UdcMaskGeometry.scale(rot, getWidth(), getHeight()) : 1f;
+            canvas.drawCircle(UdcMaskGeometry.x(rot, scale), UdcMaskGeometry.y(rot, scale),
+                    UdcMaskGeometry.radius(scale), mPaint);
         }
     }
 }

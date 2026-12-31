@@ -34,11 +34,24 @@ public final class NativeTriggerProfilesProvider extends ContentProvider {
                 || !GAME_SPACE.equals(getCallingPackage())) {
             throw new SecurityException("NX809J Game Space only");
         }
+        final Context ctx = getContext();
+        if (ctx == null || extras == null || pkg == null) return result("unavailable");
+        if ("hardware_load".equals(method) || "hardware_save".equals(method)) {
+            if (!NativeGameProfiles.sessionAvailable(ctx, pkg)) return result("unavailable");
+            if ("hardware_save".equals(method)) {
+                if (extras.getInt("version", -1) != NativeGameOptions.VERSION) return result("unavailable");
+                return result(NativeGameProfiles.save(ctx, pkg, extras.getIntArray("selections"))
+                        ? "saved_profile" : "unavailable");
+            }
+            Bundle response = result("ready");
+            response.putInt("version", NativeGameOptions.VERSION);
+            response.putParcelableArrayList("options", NativeGameOptions.describe(
+                    NativeGameProfiles.defaults(ctx), NativeGameProfiles.load(ctx, pkg)));
+            return response;
+        }
         if (!"load".equals(method) && !"save".equals(method)) {
             throw new IllegalArgumentException("Unknown profile operation");
         }
-        final Context ctx = getContext();
-        if (ctx == null || extras == null || pkg == null) return result("unavailable");
         final int rotation = extras.getInt("rotation", -1);
         final boolean land = NativeTriggerCoordinates.landscape(rotation);
         synchronized (TriggerProfiles.class) {

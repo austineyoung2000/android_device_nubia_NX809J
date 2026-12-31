@@ -43,31 +43,6 @@ import android.widget.TextView;
  */
 public class SettingsActivity extends Activity {
 
-    // effect: Off/Constant/Breathing/Flash/Flow -> aw22xxx effect codes
-    // LED tables. Source of truth: austineyoung2000/Redmagic-Control-Center (working
-    // third-party RM control app), cross-checked against which aw_*.bin ship and verified
-    // on this device (colour 5 was commanded and rendered green).
-    //
-    // Value written to the effect node is 0x[ZONE]00[MODE]00[COLOR]; cfg=1 commits.
-    // Zones: 1=Logo, 2=Shoulder, 3=Fan ring.
-    //
-    // Colour index 2 DOES NOT EXIST -- there is no *_2.bin for any zone and the reference
-    // app skips it. (The r/RedMagic guide lists 2=Orange; that is wrong.)
-    //
-    // 101-108 are the multi-colour "RGB" presets. They ship for the FAN ring only
-    // (aw_fan{2,3,4,6,a}_10{1..8}.bin), which is why they are appended for that zone alone.
-    private static final String[] FX_NAMES = {"Off", "Constant", "Breathing", "Flash"};
-    private static final int[]    FX_VALS  = {0, 2, 3, 4};
-
-    private static final String[] COL_NAMES = {"Red", "Orange", "Yellow", "Green",
-                                               "Cyan", "Blue", "Purple", "Pink"};
-    private static final int[]    COL_VALS  = {1, 3, 4, 5, 6, 7, 8, 9};
-    // Fan ring only: the RGB / multi-colour presets.
-    private static final String[] RGB_NAMES = {"RGB 1", "RGB 2", "RGB 3", "RGB 4",
-                                               "RGB 5", "RGB 6", "RGB 7", "RGB 8"};
-    private static final int[]    RGB_VALS  = {101, 102, 103, 104, 105, 106, 107, 108};
-    private static final int[]    COL_ARGB  = {0xFFF44336, 0xFFFF9800, 0xFFFFEB3B, 0xFF4CAF50, 0xFF00BCD4, 0xFF03A9F4, 0xFF2196F3, 0xFF9C27B0, 0xFFE91E63};
-
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -119,6 +94,16 @@ public class SettingsActivity extends Activity {
         gpuProfileRow(gaming);
         gameTouchRateRow(gaming);
         gppSection(gaming);
+        if ("NX809J".equals(android.os.Build.DEVICE)) {
+            header(gaming, "Game Space hardware profiles");
+            LinearLayout profileRow = labelledRow(gaming, "Per-game hardware settings");
+            Button profiles = mUi.button();
+            profiles.setText("Manage");
+            profiles.setOnClickListener(v -> NativeGameProfileDialog.show(this, mUi));
+            profileRow.addView(profiles);
+            note(gaming, "Customize individual games here or from the RedMagic hardware tile in Game Space. "
+                    + "Device defaults return when the game leaves the foreground.");
+        }
         chargeSepSection(battery);
         // GamePerfWifi has no setting of its own -- it is automatic and therefore invisible, and
         // people have gone looking for a "wifi low latency" toggle that does not exist. Say so.
@@ -188,7 +173,8 @@ public class SettingsActivity extends Activity {
                 + "placed its L/R marker (press OK there to save; without a saved position "
                 + "nothing is tapped) \u2014 e.g. the fire button in a shooter. Each game can have its own "
                 + "positions: pick the game at the top of that screen. Games without any use the "
-                + "default set. The tap is injected "
+                + "default set. Open Shoulder triggers in the in-game RR Game Space overlay to place and save "
+                + "the markers directly over your game's controls. The tap is injected "
                 + "by the system on its own touch pointer, so it works alongside your thumbs with no "
                 + "lag. Left = F7, right = F8. Trigger vibration buzzes on "
                 + "each press: slide right for stronger, all the way left for off. The tap is "
@@ -1009,22 +995,6 @@ public class SettingsActivity extends Activity {
     private int accentColor() { return mUi.accent; }
 
     // ---------- section header ----------
-    private static String[] concat(String[] a, String[] b) {
-        String[] r = new String[a.length + b.length];
-        System.arraycopy(a, 0, r, 0, a.length); System.arraycopy(b, 0, r, a.length, b.length);
-        return r;
-    }
-
-    private static int[] concat(int[] a, int[] b) {
-        int[] r = new int[a.length + b.length];
-        System.arraycopy(a, 0, r, 0, a.length); System.arraycopy(b, 0, r, a.length, b.length);
-        return r;
-    }
-
-    private static int colNamesLen(int position) {
-        return (position == 3) ? COL_NAMES.length + RGB_NAMES.length : COL_NAMES.length;
-    }
-
     // ---------- game super-resolution / frame interpolation (Qualcomm GPP) ----------
     private static final String[] GPP_UPSCALE_NAMES = {"Off", "Moderate", "Strong"};
 
@@ -1855,44 +1825,30 @@ public class SettingsActivity extends Activity {
         row.addView(sp);
     }
 
-    // ---------- RGB zone: effect + color spinners -> "0x[POS][EEE][CCC]" ----------
-    // vendor_init (redmagic_hw_arm.rc) writes this value to the aw22xxx effect node.
+    // ---------- RGB zone: native firmware effect + accessible color bubbles ----------
     private void ledZone(LinearLayout root, String title, final String key, final int position) {
         header(root, title);
+        final int colors = NativeLedPalette.count(position);
+        final int[] selected = {NativeLedPalette.decode(position, Prop.get(key, ""))};
         LinearLayout effectRow = labelledRow(root, "Lighting effect");
-        LinearLayout colorRow = labelledRow(root, "Lighting color");
-
-        int fxIdx = 0, colIdx = 0;   // restore spinners from stored 0xP EEE CCC
-        String v = Prop.get(key, "").trim();
-        if (v.startsWith("0x") && v.length() == 9) {
-            fxIdx  = idxOf(FX_VALS, parseInt(v.substring(3, 6), 0));
-            colIdx = clamp(idxOf((position == 3) ? concat(COL_VALS, RGB_VALS) : COL_VALS,
-                                 parseInt(v.substring(6, 9), 1)), 0, colNamesLen(position) - 1);
-        }
-
-        final Spinner fx = mUi.choice();
-        fx.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item, FX_NAMES));
-        fx.setSelection(fxIdx);
-        final boolean hasRgb = (position == 3);        // RGB presets ship for the fan ring only
-        final String[] colNames = hasRgb ? concat(COL_NAMES, RGB_NAMES) : COL_NAMES;
-        final int[]    colVals  = hasRgb ? concat(COL_VALS,  RGB_VALS)  : COL_VALS;
-        final Spinner col = mUi.choice();
-        col.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item, colNames));
-        col.setSelection(colIdx);
-
-        SimpleSel apply = new SimpleSel() {
-            public void onItemSelected(AdapterView<?> p, View v2, int pos, long id) {
-                int fxVal = FX_VALS[fx.getSelectedItemPosition()];
-                int colVal = colVals[col.getSelectedItemPosition()];
-                Prop.set(key, String.format("0x%d%03d%03d", position, fxVal, colVal));
+        Spinner fx = mUi.choice();
+        fx.setAdapter(new ArrayAdapter<>(this, R.layout.rm_ui_choice_item, NativeLedPalette.EFFECTS));
+        fx.setSelection(selected[0] / colors);
+        fx.setOnItemSelectedListener(new SimpleSel() {
+            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                int next = pos * colors + selected[0] % colors;
+                if (selected[0] == next) return; // initial layout must not write hardware
+                selected[0] = next;
+                Prop.set(key, NativeLedPalette.encode(position, next));
                 bumpRev();
             }
-        };
-        fx.setOnItemSelectedListener(apply);
-        col.setOnItemSelectedListener(apply);
-
+        });
         effectRow.addView(fx);
-        colorRow.addView(col);
+        root.addView(new NativeColorSwatches(this, mUi, position, selected[0] % colors, color -> {
+            selected[0] = selected[0] / colors * colors + color;
+            Prop.set(key, NativeLedPalette.encode(position, selected[0]));
+            bumpRev();
+        }));
     }
 
     // ---------- magic slider (stock Settings.System key) ----------

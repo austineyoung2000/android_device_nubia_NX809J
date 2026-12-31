@@ -210,6 +210,7 @@ final class GamePostProcessing {
         if (sCtx == null) return;
         applyFor(sCtx, pkg);
         TriggerProfiles.onForeground(sCtx, pkg);
+        NativeGameProfiles.onForeground(sCtx, pkg);
     }
 
     /** Qualcomm's allowlist: package, upscale (0-2), interp (0/1). Comments start with '#'. */

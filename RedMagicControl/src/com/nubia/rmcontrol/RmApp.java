@@ -50,6 +50,8 @@ public class RmApp extends Application {
         // Fast charging is the other time this device gets hot while nobody is holding it.
         // No-op unless the user enables it (persist.sys.rm.chargecool).
         LevelTiles.start(this);
+        // Recover an interrupted experimental per-game profile before charging starts.
+        NativeGameProfiles.start(this);
         ChargeCooling.start(this);
         ChargeSeparation.start(this);
 

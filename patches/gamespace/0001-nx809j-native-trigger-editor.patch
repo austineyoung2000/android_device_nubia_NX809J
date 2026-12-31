@@ -1,74 +1,101 @@
 diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt
-index 8f66338f73d22fb03b67163b2a1a034731f6327f..c4a0a11d8869af6625c8ca21fa76790019a75148 100644
+index 8f66338f73d22fb03b67163b2a1a034731f6327f..143288db35bbd2c18b922aad968d7e8a1013a0c6 100644
 --- a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt
 +++ b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/GameSideBar.kt
-@@ -63,6 +63,7 @@ import io.chaldeaprjkt.gamespace.data.SystemSettings
+@@ -63,6 +63,8 @@ import io.chaldeaprjkt.gamespace.data.SystemSettings
  import io.chaldeaprjkt.gamespace.gamebar.brightness.*
  import io.chaldeaprjkt.gamespace.gamebar.fps.*
  import io.chaldeaprjkt.gamespace.gamebar.mapper.MapperController
 +import io.chaldeaprjkt.gamespace.gamebar.nativecontrol.NativeTriggerEditor
++import io.chaldeaprjkt.gamespace.gamebar.nativecontrol.NativeHardwareEditor
  import io.chaldeaprjkt.gamespace.gamebar.tiles.*
  import io.chaldeaprjkt.gamespace.utils.*
  import java.math.RoundingMode
-@@ -96,6 +97,8 @@ class GameSidebar(
+@@ -96,6 +98,9 @@ class GameSidebar(
  
      private lateinit var gameBarView: ComposeView
      private var panelView: View? = null
 +    private val nativeTriggerEditor = NativeTriggerEditor(context, wm)
++    private val nativeHardwareEditor = NativeHardwareEditor(context, wm)
 +    private var nativeGamePackage: String? = null
  
      private val firstPaint = Runnable { initActions() }
  
-@@ -231,6 +234,11 @@ class GameSidebar(
+@@ -231,6 +236,13 @@ class GameSidebar(
      }
  
      fun onGameStart(packageName: String) {
 +        if (NativeTriggerEditor.available(context)) {
 +            nativeTriggerEditor.cancel()
++            nativeHardwareEditor.cancel()
 +            nativeGamePackage = packageName
 +            tileRepository.onNativeTriggerEdit = { enterNativeTriggerEdit() }
++            tileRepository.onNativeHardwareEdit = { enterNativeHardwareEdit() }
 +        }
          if (BuildFlags.MAPPER_ENABLED) {
              mapperController.onGameStart(packageName)
          }
-@@ -248,6 +256,9 @@ class GameSidebar(
+@@ -248,6 +260,11 @@ class GameSidebar(
      }
  
      fun onGameLeave() {
 +        nativeGamePackage = null
 +        tileRepository.onNativeTriggerEdit = null
++        tileRepository.onNativeHardwareEdit = null
 +        nativeTriggerEditor.cancel()
++        nativeHardwareEditor.cancel()
          mapperController.onGameLeave()
          platform.removeListener(recordingListener)
          stopFpsTracking()
-@@ -269,6 +280,7 @@ class GameSidebar(
+@@ -269,6 +286,8 @@ class GameSidebar(
      }
  
      fun onConfigurationChanged(newConfig: Configuration) {
 +        nativeTriggerEditor.cancel()
++        nativeHardwareEditor.cancel()
          mapperController.onConfigurationChanged(newConfig)
          updateScreenMetrics()
          forceRemovePanel()
-@@ -283,7 +295,7 @@ class GameSidebar(
+@@ -283,7 +302,7 @@ class GameSidebar(
      }
  
      private fun showPanel() {
 -        if (panelShowing) return
-+        if (panelShowing || nativeTriggerEditor.isEditing) return
++        if (panelShowing || nativeTriggerEditor.isEditing || nativeHardwareEditor.isEditing) return
          panelShowing = true
          panelDismissing.value = false
          handler.removeCallbacks(idleRunnable)
-@@ -560,6 +572,29 @@ class GameSidebar(
+@@ -560,6 +579,49 @@ class GameSidebar(
          isIdleState.value = true
      }
  
 +    fun cancelNativeTriggerEdit() {
 +        nativeTriggerEditor.cancel()
++        nativeHardwareEditor.cancel()
++    }
++
++    private fun enterNativeHardwareEdit() {
++        val pkg = nativeGamePackage ?: return
++        if (!panelShowing || mapperController.isEditing || nativeTriggerEditor.isEditing) return
++        nativeHardwareEditor.open(pkg, onStarted = {
++            removePanelAndRestoreCircle()
++            handler.removeCallbacks(idleRunnable)
++            handler.removeCallbacks(firstPaint)
++            gameBarView.animate().cancel()
++            gameBarView.visibility = View.GONE
++        }, onFinished = {
++            if (nativeGamePackage == pkg && ::gameBarView.isInitialized &&
++                gameBarView.isAttachedToWindow) {
++                gameBarView.alpha = 1f
++                gameBarView.visibility = View.VISIBLE
++                scheduleIdle()
++            }
++        })
 +    }
 +
 +    private fun enterNativeTriggerEdit() {
 +        val pkg = nativeGamePackage ?: return
-+        if (!panelShowing || mapperController.isEditing) return
++        if (!panelShowing || mapperController.isEditing || nativeHardwareEditor.isEditing) return
 +        nativeTriggerEditor.open(pkg, onStarted = {
 +            removePanelAndRestoreCircle()
 +            handler.removeCallbacks(idleRunnable)
@@ -104,6 +131,278 @@ index 95d46cc1c9905a0da75f678148334bc55def018b..188a7436473658a7553343d2312b1060
                  Intent.ACTION_SCREEN_ON -> session.resumeRefreshRate()
              }
          }
+diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/nativecontrol/NativeHardwareEditor.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/nativecontrol/NativeHardwareEditor.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..bccb8169e5ea8bb631bebf045c662a2d30a0e812
+--- /dev/null
++++ b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/nativecontrol/NativeHardwareEditor.kt
+@@ -0,0 +1,266 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
++
++package io.chaldeaprjkt.gamespace.gamebar.nativecontrol
++
++import android.content.Context
++import android.graphics.PixelFormat
++import android.net.Uri
++import android.os.Bundle
++import android.view.Gravity
++import android.view.WindowManager
++import android.widget.Toast
++import androidx.compose.foundation.background
++import androidx.compose.foundation.border
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.itemsIndexed
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Brush
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.platform.ComposeView
++import androidx.compose.ui.platform.ViewCompositionStrategy
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.contentDescription
++import androidx.compose.ui.semantics.selected
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.unit.dp
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.repeatOnLifecycle
++import com.android.axion.compose.lifecycle.repeatWhenAttached
++import io.chaldeaprjkt.gamespace.R
++import io.chaldeaprjkt.gamespace.ui.theme.Poppins
++import io.chaldeaprjkt.gamespace.ui.theme.neonColors
++import kotlin.math.roundToInt
++
++/** Native RedMagic Control profile editor; Game Space never writes system properties itself. */
++internal class NativeHardwareEditor(private val context: Context, private val wm: WindowManager) {
++    private var view: ComposeView? = null
++    private var finished: (() -> Unit)? = null
++    val isEditing get() = view != null
++
++    private fun call(method: String, pkg: String, extras: Bundle = Bundle()): Bundle? =
++        runCatching { context.contentResolver.call(URI, method, pkg, extras) }.getOrNull()
++
++    fun open(pkg: String, onStarted: () -> Unit, onFinished: () -> Unit) {
++        if (isEditing || !NativeTriggerEditor.available(context)) return
++        val data = call("hardware_load", pkg)
++        val version = data?.getInt("version", -1) ?: -1
++        val entries = data?.getParcelableArrayList("options", Bundle::class.java)
++        if (data?.getString("state") != "ready" || version != 1 || entries.isNullOrEmpty()) {
++            toast(R.string.nx809j_hardware_unavailable)
++            return
++        }
++        val options = entries.mapNotNull { HardwareOption.parse(it) }
++        if (options.size != entries.size) { toast(R.string.nx809j_hardware_unavailable); return }
++        val editor = ComposeView(context).apply {
++            repeatWhenAttached {
++                repeatOnLifecycle(Lifecycle.State.STARTED) {
++                    setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
++                    setContent {
++                        MaterialExpressiveTheme(
++                            colorScheme = dynamicDarkColorScheme(context),
++                            motionScheme = MotionScheme.expressive(),
++                        ) {
++                            HardwareProfilePanel(options, onCancel = { cancel() }, onSave = { values ->
++                                val response = call("hardware_save", pkg, Bundle().apply {
++                                    putInt("version", version)
++                                    putIntArray("selections", values)
++                                })
++                                toast(if (response?.getString("state") == "saved_profile")
++                                    R.string.nx809j_hardware_saved else R.string.nx809j_hardware_unavailable)
++                                cancel()
++                            })
++                        }
++                    }
++                }
++            }
++        }
++        val params = WindowManager.LayoutParams(
++            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
++            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
++            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
++            PixelFormat.TRANSLUCENT,
++        ).apply {
++            gravity = Gravity.CENTER
++            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
++            setFitInsetsTypes(0)
++        }
++        try {
++            wm.addView(editor, params)
++            view = editor
++            finished = onFinished
++            onStarted()
++        } catch (_: Exception) {
++            if (view === editor) cancel() else runCatching { wm.removeViewImmediate(editor) }
++            toast(R.string.nx809j_hardware_unavailable)
++        }
++    }
++
++    fun cancel() {
++        val previous = view ?: return
++        view = null
++        val callback = finished
++        finished = null
++        runCatching { wm.removeViewImmediate(previous) }
++        callback?.invoke()
++    }
++    private fun toast(id: Int) = Toast.makeText(context, id, Toast.LENGTH_LONG).show()
++
++    companion object {
++        const val TILE = "nx809j_native_hardware"
++        private val URI = Uri.parse("content://com.nubia.rmcontrol.native_trigger_profiles")
++    }
++}
++
++private data class HardwareOption(
++    val id: String, val label: String, val hint: String, val kind: String,
++    val choices: Array<String>, val defaultValue: Int, val chosen: Int,
++    val effects: Array<String>, val colors: Array<String>, val swatches: IntArray,
++) {
++    fun valid(n: Int): Boolean = when (kind) {
++        "choice" -> n in choices.indices
++        "haptic" -> n == 0 || n in 5..60
++        "led" -> n in 0 until effects.size * colors.size
++        else -> false
++    }
++    companion object {
++        fun parse(b: Bundle): HardwareOption? {
++            val o = HardwareOption(
++                b.getString("id") ?: return null, b.getString("label") ?: return null,
++                b.getString("hint").orEmpty(), b.getString("kind") ?: return null,
++                b.getStringArray("choices") ?: emptyArray(), b.getInt("default", -1),
++                b.getInt("selected", -1), b.getStringArray("effects") ?: emptyArray(),
++                b.getStringArray("colors") ?: emptyArray(), b.getIntArray("swatches") ?: intArrayOf(),
++            )
++            return o.takeIf { it.valid(it.defaultValue) && (it.chosen == -1 || it.valid(it.chosen)) }
++        }
++    }
++}
++
++@Composable
++private fun HardwareProfilePanel(
++    options: List<HardwareOption>, onCancel: () -> Unit, onSave: (IntArray) -> Unit,
++) {
++    val selections = remember(options) { options.map { it.chosen }.toMutableStateList() }
++    val neon = neonColors()
++    Box(
++        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .36f)).padding(16.dp),
++        contentAlignment = Alignment.Center,
++    ) {
++        Surface(
++            modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth().fillMaxHeight(.94f),
++            shape = MaterialTheme.shapes.extraLarge,
++            color = neon.deep.copy(alpha = .97f),
++        ) {
++            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
++                Text(stringResource(R.string.nx809j_native_hardware), fontFamily = Poppins,
++                    color = neon.text, style = MaterialTheme.typography.titleLarge)
++                Text(stringResource(R.string.nx809j_hardware_intro),
++                    color = Color.White, style = MaterialTheme.typography.bodySmall)
++                LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                    itemsIndexed(options, key = { _, option -> option.id }) { index, option ->
++                        val section = when (option.id) {
++                            "cool" -> R.string.nx809j_hardware_cooling
++                            "gpu" -> R.string.nx809j_hardware_performance
++                            "charge" -> R.string.nx809j_hardware_charging
++                            "map" -> R.string.nx809j_hardware_trigger
++                            "logo" -> R.string.nx809j_hardware_lighting
++                            else -> null
++                        }
++                        if (section != null) Text(stringResource(section), color = neon.bright,
++                            fontFamily = Poppins, modifier = Modifier.padding(top = 8.dp))
++                        HardwareOptionCard(option, selections[index]) { selections[index] = it }
++                    }
++                }
++                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
++                    verticalAlignment = Alignment.CenterVertically) {
++                    TextButton(onClick = { selections.indices.forEach { selections[it] = -1 } }) {
++                        Text(stringResource(R.string.nx809j_hardware_reset))
++                    }
++                    Spacer(Modifier.weight(1f))
++                    TextButton(onClick = onCancel) { Text(stringResource(android.R.string.cancel)) }
++                    Button(onClick = { onSave(selections.toIntArray()) }) {
++                        Text(stringResource(R.string.nx809j_triggers_save))
++                    }
++                }
++            }
++        }
++    }
++}
++
++@Composable
++private fun HardwareOptionCard(option: HardwareOption, chosen: Int, update: (Int) -> Unit) {
++    val neon = neonColors()
++    val value = if (chosen == -1) option.defaultValue else chosen
++    Surface(
++        modifier = Modifier.fillMaxWidth(),
++        shape = MaterialTheme.shapes.large,
++        color = Color.Black.copy(alpha = .25f),
++    ) {
++        Column(Modifier.padding(12.dp)) {
++            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
++                Text(option.label, color = Color.White, modifier = Modifier.weight(1f),
++                    fontFamily = Poppins, style = MaterialTheme.typography.bodyMedium)
++                if (chosen == -1) Text(stringResource(R.string.nx809j_hardware_default),
++                    color = neon.text, style = MaterialTheme.typography.labelSmall)
++                else TextButton(onClick = { update(-1) }) { Text(stringResource(R.string.nx809j_hardware_inherit)) }
++            }
++            if (option.hint.isNotBlank()) Text(option.hint,
++                color = Color.White.copy(alpha = .78f), style = MaterialTheme.typography.bodySmall)
++            when (option.kind) {
++                "choice" -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
++                    option.choices.forEachIndexed { i, name ->
++                        FilterChip(selected = value == i, onClick = { update(i) }, label = { Text(name) })
++                    }
++                }
++                "haptic" -> {
++                    Text(if (value == 0) stringResource(R.string.nx809j_hardware_off) else "$value ms",
++                        color = neon.text)
++                    Slider(value = value.toFloat(), onValueChange = {
++                        val n = it.roundToInt().coerceIn(0, 60)
++                        update(if (n < 3) 0 else n.coerceAtLeast(5))
++                    }, valueRange = 0f..60f, steps = 59)
++                }
++                "led" -> {
++                    val count = option.colors.size
++                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
++                        option.effects.forEachIndexed { i, name ->
++                            FilterChip(selected = value / count == i,
++                                onClick = { update(i * count + value % count) }, label = { Text(name) })
++                        }
++                    }
++                    Text(option.colors[value % count], color = neon.text)
++                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
++                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                        option.colors.forEachIndexed { i, label ->
++                            val isSelected = value % count == i
++                            val brush = if (i < option.swatches.size)
++                                Brush.linearGradient(listOf(Color(option.swatches[i]), Color(option.swatches[i])))
++                            else Brush.linearGradient(listOf(Color.Red, Color.Yellow,
++                                Color.Green, Color.Cyan, Color.Blue, Color.Magenta))
++                            Box(Modifier.size(44.dp).clip(CircleShape).background(brush)
++                                .border(if (isSelected) 3.dp else 1.dp,
++                                    if (isSelected) neon.bright else Color.White.copy(alpha = .35f), CircleShape)
++                                .clickable { update(value / count * count + i) }
++                                .semantics { contentDescription = label; selected = isSelected },
++                                contentAlignment = Alignment.Center) {
++                                if (isSelected || i >= option.swatches.size) {
++                                    Text((if (isSelected) "✓" else "") +
++                                        (if (i >= option.swatches.size) (i - option.swatches.size + 1).toString() else ""),
++                                        color = Color.White, fontFamily = Poppins)
++                                }
++                            }
++                        }
++                    }
++                }
++            }
++        }
++    }
++}
 diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/nativecontrol/NativeTriggerEditor.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/nativecontrol/NativeTriggerEditor.kt
 new file mode 100644
 index 0000000000000000000000000000000000000000..c7707437b51ac2c412a931f2e8a8c27285c44198
@@ -381,53 +680,67 @@ index 0000000000000000000000000000000000000000..c7707437b51ac2c412a931f2e8a8c272
 +    }
 +}
 diff --git a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/tiles/TileRepository.kt b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/tiles/TileRepository.kt
-index 4cc8c0be1ab0326c2c516b66bb3ba2dd692a12c7..bd44403d30a3cd77c52def9906cddafc814825bb 100644
+index 4cc8c0be1ab0326c2c516b66bb3ba2dd692a12c7..7a66fb1950a711f129eadd27e6609ed48558a7e0 100644
 --- a/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/tiles/TileRepository.kt
 +++ b/app/src/main/java/io/chaldeaprjkt/gamespace/gamebar/tiles/TileRepository.kt
-@@ -33,6 +33,7 @@ import com.android.axion.platform.AxPlatformClient
+@@ -33,6 +33,8 @@ import com.android.axion.platform.AxPlatformClient
  import io.chaldeaprjkt.gamespace.R
  import io.chaldeaprjkt.gamespace.data.AppSettings
  import io.chaldeaprjkt.gamespace.data.SystemSettings
 +import io.chaldeaprjkt.gamespace.gamebar.nativecontrol.NativeTriggerEditor
++import io.chaldeaprjkt.gamespace.gamebar.nativecontrol.NativeHardwareEditor
  import javax.inject.Inject
  import javax.inject.Singleton
  
-@@ -101,6 +102,8 @@ class TileRepository @Inject constructor(
+@@ -101,6 +103,9 @@ class TileRepository @Inject constructor(
      private val appSettings: AppSettings,
      private val systemSettings: SystemSettings,
  ) {
 +    var onNativeTriggerEdit: (() -> Unit)? = null
++    var onNativeHardwareEdit: (() -> Unit)? = null
 +
      private lateinit var platform: AxPlatformClient
  
      private lateinit var defaultTiles: List<TileAction>
-@@ -181,10 +184,24 @@ class TileRepository @Inject constructor(
+@@ -180,13 +185,31 @@ class TileRepository @Inject constructor(
+ 
      private fun loadTileOrder(): List<String> {
          val savedOrder = appSettings.tileOrder
-         return if (savedOrder.isNotEmpty()) {
+-        return if (savedOrder.isNotEmpty()) {
 -            savedOrder.filter { id -> defaultTiles.any { it.id == id } }
-+            val filtered = savedOrder.filter { id -> defaultTiles.any { it.id == id } }
-+            if (defaultTiles.any { it.id == NativeTriggerEditor.TILE }) {
-+                val migration = context.getSharedPreferences("nx809j_native_trigger_tile", Context.MODE_PRIVATE)
-+                if (!migration.getBoolean("added", false)) {
-+                    val order = if (NativeTriggerEditor.TILE in filtered) filtered
-+                        else filtered.toMutableList().apply { add(minOf(8, size), NativeTriggerEditor.TILE) }
-+                    appSettings.tileOrder = order
-+                    migration.edit().putBoolean("added", true).apply()
-+                    order
-+                } else filtered
-+            } else filtered
-         } else {
-             val ids = defaultTiles.map { it.id }
-             val first = DEFAULT_FIRST_TILES.filter { it in ids }
-+            if (NativeTriggerEditor.TILE in ids) {
-+                context.getSharedPreferences("nx809j_native_trigger_tile", Context.MODE_PRIVATE)
-+                    .edit().putBoolean("added", true).apply()
+-        } else {
+-            val ids = defaultTiles.map { it.id }
+-            val first = DEFAULT_FIRST_TILES.filter { it in ids }
+-            first + ids.filterNot { it in first }
++        val ids = defaultTiles.map { it.id }
++        val first = DEFAULT_FIRST_TILES.filter { it in ids }
++        if (NativeTriggerEditor.TILE !in ids) {
++            return if (savedOrder.isNotEmpty()) savedOrder.filter { it in ids }
++                else first + ids.filterNot { it in first }
++        }
++        val migration = context.getSharedPreferences("nx809j_native_trigger_tile", Context.MODE_PRIVATE)
++        if (savedOrder.isEmpty()) {
++            migration.edit().putBoolean("added", true).putBoolean("hardware_added", true).apply()
++            return first + ids.filterNot { it in first }
++        }
++        val order = savedOrder.filter { it in ids }.toMutableList()
++        var changed = false
++        for ((tile, flag) in listOf(NativeTriggerEditor.TILE to "added",
++            NativeHardwareEditor.TILE to "hardware_added")) {
++            if (tile in ids && !migration.getBoolean(flag, false)) {
++                if (tile !in order) {
++                    order.add(minOf(8 + (if (tile == NativeHardwareEditor.TILE) 1 else 0), order.size), tile)
++                    changed = true
++                }
++                migration.edit().putBoolean(flag, true).apply()
 +            }
-             first + ids.filterNot { it in first }
          }
++        if (changed) appSettings.tileOrder = order
++        return order
      }
-@@ -476,6 +493,15 @@ class TileRepository @Inject constructor(
+ 
+     private fun clearBackgroundProcesses() {
+@@ -476,6 +499,21 @@ class TileRepository @Inject constructor(
              )
          )
  
@@ -438,24 +751,31 @@ index 4cc8c0be1ab0326c2c516b66bb3ba2dd692a12c7..bd44403d30a3cd77c52def9906cddafc
 +                icon = R.drawable.materialsymbols_ic_touch_app_rounded_filled,
 +                action = { onNativeTriggerEdit?.invoke() },
 +            ))
++            add(FixedActionTile(
++                id = NativeHardwareEditor.TILE,
++                label = context.getString(R.string.nx809j_native_hardware),
++                icon = R.drawable.materialsymbols_ic_settings_rounded_filled,
++                action = { onNativeHardwareEdit?.invoke() },
++            ))
 +        }
 +
          if (SystemProperties.getBoolean("persist.sys.ax_touch_boost", false)) {
              val touchBoostState = mutableStateOf(
                  SystemProperties.getInt("persist.sys.touchboost_enable", 0) == 1
-@@ -506,6 +532,7 @@ class TileRepository @Inject constructor(
+@@ -506,6 +544,8 @@ class TileRepository @Inject constructor(
              AxPlatformClient.FEATURE_SCREEN_RECORD,
              "boost_memory",
              AxPlatformClient.FEATURE_ROTATION,
 +            NativeTriggerEditor.TILE,
++            NativeHardwareEditor.TILE,
          )
      }
  }
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index adbe3be91e84478095c01dacff401c86c8f80f3f..a0f68a8d803e60a0e0a3ea6647d6b9aa38f0bd06 100644
+index adbe3be91e84478095c01dacff401c86c8f80f3f..78212262d89a3e87e36bec94694d1928d8dd76fc 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
-@@ -207,4 +207,12 @@
+@@ -207,4 +207,25 @@
      <string name="music_player_enabled_summary">Show global media playback controls inside the floating sidebar</string>
      <string name="no_music_playing">No Music Playing</string>
      <string name="tap_to_play">Tap to start playing</string>
@@ -467,4 +787,17 @@ index adbe3be91e84478095c01dacff401c86c8f80f3f..a0f68a8d803e60a0e0a3ea6647d6b9aa
 +    <string name="nx809j_triggers_saved">RedMagic Control trigger positions saved and applied.</string>
 +    <string name="nx809j_triggers_deferred">RedMagic Control profile saved. Reopen the game with native control active.</string>
 +    <string name="nx809j_triggers_unavailable">Native RedMagic Control mapping is unavailable. Enable native shoulder mapping, keep the game in front, and try again.</string>
++    <string name="nx809j_native_hardware">RedMagic hardware</string>
++    <string name="nx809j_hardware_intro">Settings for this game only. Native cooling and charging rules remain active.</string>
++    <string name="nx809j_hardware_cooling">Cooling</string>
++    <string name="nx809j_hardware_performance">Performance</string>
++    <string name="nx809j_hardware_charging">Charging</string>
++    <string name="nx809j_hardware_trigger">Shoulder triggers</string>
++    <string name="nx809j_hardware_lighting">Lighting</string>
++    <string name="nx809j_hardware_default">Device default</string>
++    <string name="nx809j_hardware_inherit">Use default</string>
++    <string name="nx809j_hardware_reset">Reset all</string>
++    <string name="nx809j_hardware_off">Off</string>
++    <string name="nx809j_hardware_saved">RedMagic Control game profile saved.</string>
++    <string name="nx809j_hardware_unavailable">Native game profiles require an active NX809J game with Toolbox and Trigger Bridge inactive.</string>
  </resources>

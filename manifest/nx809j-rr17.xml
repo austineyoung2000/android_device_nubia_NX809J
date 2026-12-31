@@ -7,16 +7,18 @@
   Install ONE copy as .repo/local_manifests/zz-nx809j-rr17.xml.
   manifest/nx809j.xml and manifest/nx809j-rr17.xml are identical aliases.
   Base: ResurrectedRemixOS/manifest, branch rr-17.0.
-  EXPERIMENTAL: original RedMagicControl + independent Toolbox coexist as dual Settings cards.
-  Includes the NX809J RedMagicControl hardware parity bridge, game lifecycle, and software hooks. Production battery V4 + stock statusbar
-  and UDC Island are the untouched baseline. Do not use the official release builder
-  without selecting these exact reviewed experimental device and Settings revisions.
+  NX809J production promotion of the 2026-12-30 booted dual-control build.
+  Original RedMagicControl + independent Toolbox coexist as dual Settings cards.
+  Includes the reviewed NX809J hardware parity bridge, game lifecycle and software hooks.
+  Battery V4 source, stock statusbar and UDC Island remain the baseline.
+  This is a source promotion, not a new runtime certification. Preserve the reviewed R2
+  packaging flow, exact V5.1 recovery image and original validation requirements.
   NX809J stock status bar + UDC Island atop software-only battery V4.
   2026-12-29 signed UPDATE booted; maintainer approved source promotion after
   hands-on testing and 20-sample battery regression. Recovery percentage remains
   physically unverified; USB input power and missing kernel CAS remain limitations.
   Kernel, V5 display pins, stock-derived firmware and vendor are unchanged.
-  Apply recovery battery UI patch using existing NX809J a17 patch script.
+  Preserve the exact V5.1 recovery image via the reviewed R2 packaging workflow.
   Use the verified 11.5.9 V5 UPDATE packager, including the QAPE, display ABI
   and pump-only vendor CIL overlays; then run deep-audit/parity/repack.py on the final hybrid
   plus exact ODM V3 BEFORE signing. Source sync alone does not apply packed images.
@@ -32,20 +34,20 @@
 -->
 <manifest>
   <project name="austineyoung2000/android_device_nubia_NX809J"
-           path="device/nubia/NX809J" remote="github" revision="experimental/nx809j-rmc-hardware-parity" />
+           path="device/nubia/NX809J" remote="github" revision="nx809j-rr17" />
   <project name="IronShing/android_kernel_nubia_NX809J"
-           path="device/nubia/NX809J-kernel" remote="github" revision="lineage-23" />
+           path="device/nubia/NX809J-kernel" remote="github" revision="95442962661f862822e0053b7c7d277db9b5431f" upstream="refs/heads/lineage-23" />
   <project name="austineyoung2000/android_vendor_nubia_NX809J"
            path="vendor/nubia/NX809J" remote="github" revision="5aafbd5d0f7867d8bf39c94b476f38575b090093" upstream="refs/heads/nx809j-rr17" />
   <!-- Native SM8850 paths; retain RR's separate SM8750 projects. -->
   <remove-project name="hardware_qcom-caf_sm8850_display_core" />
   <project name="austineyoung2000/hardware_qcom-caf_sm8850_display_core"
            path="hardware/qcom-caf/sm8850/display/core" remote="github"
-           revision="48f18d2b79bcc2f38bdd3a8043169691854e7d5d" upstream="refs/heads/rr-17.0-nx809j-zte-exp" groups="qcom" />
+           revision="48f18d2b79bcc2f38bdd3a8043169691854e7d5d" upstream="refs/heads/nx809j-rr17" groups="qcom" />
   <remove-project name="hardware_qcom-caf_sm8850_display_hal" />
   <project name="austineyoung2000/hardware_qcom-caf_sm8850_display_hal"
            path="hardware/qcom-caf/sm8850/display/hal" remote="github"
-           revision="5d4394810ea68c75cbe29b29f8f79b80f036e87a" upstream="refs/heads/rr-17.0-nx809j-zte-exp" groups="qcom" />
+           revision="5d4394810ea68c75cbe29b29f8f79b80f036e87a" upstream="refs/heads/nx809j-rr17" groups="qcom" />
   <extend-project name="LineageOS/android_vendor_qcom_opensource_display-intf"
                   path="hardware/qcom-caf/sm8850/display/intf"
                   revision="70a4f1221f36758cb22595470571fcee5b976561" />
@@ -54,11 +56,11 @@
   <remove-project name="austineyoung2000/packages_apps_Settings" path="packages/apps/Settings" optional="true" />
   <project name="austineyoung2000/packages_apps_Settings" path="packages/apps/Settings"
            remote="github" revision="b77831e172e7ddcbed1fcfa6c6229036f5e76028"
-           upstream="refs/heads/experimental/nx809j-rmc-hardware-parity" groups="pdk-fs,pdk-cw-tvc,sysui-studio" />
+           upstream="refs/heads/nx809j-rr17" groups="pdk-fs,pdk-cw-tvc,sysui-studio" />
   <!-- This overlay is solely for NX809J; never install in Pixel workspaces. -->
   <remove-project name="frameworks_base" path="frameworks/base" optional="true" />
   <remove-project name="austineyoung2000/frameworks_base" path="frameworks/base" optional="true" />
   <project name="austineyoung2000/frameworks_base" path="frameworks/base"
            remote="github" revision="b3197a09902ee61b3c1e25f34b7ea907d574dfa6"
-           upstream="refs/heads/experimental/nx809j-rmc-hardware-parity" groups="pdk-cw-fs,pdk-fs,sysui-studio" />
+           upstream="refs/heads/nx809j-rr17" groups="pdk-cw-fs,pdk-fs,sysui-studio" />
 </manifest>

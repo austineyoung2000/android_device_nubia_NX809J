@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  NX809J EXCLUSIVE / Native SM8850 V6 experimental source overlay.
+  Exact booted RR17 dual-control/V5 baseline with only device UDC and native
+  core RC fallback/retry changes. Keep HAL, interface, vendor, framework,
+  Settings, kernel, stock 11.5.9 and ODM V3 pins unchanged.
+  Use only in a separate NX809J test checkout. Never install on Pixel/OnePlus.
+  The production V5 OTA packager deliberately rejects these new pins.
+  A dedicated verified V6 packaging path is required before flashing.
+-->
+<manifest>
+  <project name="austineyoung2000/android_device_nubia_NX809J"
+           path="device/nubia/NX809J" remote="github" revision="nx809j-display-v6" upstream="refs/heads/nx809j-display-v6" />
+  <project name="IronShing/android_kernel_nubia_NX809J"
+           path="device/nubia/NX809J-kernel" remote="github" revision="95442962661f862822e0053b7c7d277db9b5431f" upstream="refs/heads/lineage-23" />
+  <project name="austineyoung2000/android_vendor_nubia_NX809J"
+           path="vendor/nubia/NX809J" remote="github" revision="5aafbd5d0f7867d8bf39c94b476f38575b090093" upstream="refs/heads/nx809j-rr17" />
+  <!-- Native SM8850 paths; retain RR's separate SM8750 projects. -->
+  <remove-project name="hardware_qcom-caf_sm8850_display_core" />
+  <project name="austineyoung2000/hardware_qcom-caf_sm8850_display_core"
+           path="hardware/qcom-caf/sm8850/display/core" remote="github"
+           revision="a9e4d87cd1fe250262bdb931e411061fa9b67c87" upstream="refs/heads/nx809j-display-v6" groups="qcom" />
+  <remove-project name="hardware_qcom-caf_sm8850_display_hal" />
+  <project name="austineyoung2000/hardware_qcom-caf_sm8850_display_hal"
+           path="hardware/qcom-caf/sm8850/display/hal" remote="github"
+           revision="5d4394810ea68c75cbe29b29f8f79b80f036e87a" upstream="refs/heads/nx809j-rr17" groups="qcom" />
+  <extend-project name="LineageOS/android_vendor_qcom_opensource_display-intf"
+                  path="hardware/qcom-caf/sm8850/display/intf"
+                  revision="70a4f1221f36758cb22595470571fcee5b976561" />
+  <!-- Apply only to Settings in this NX809J overlay, including an earlier personal RR override. -->
+  <remove-project name="packages_apps_Settings" path="packages/apps/Settings" optional="true" />
+  <remove-project name="austineyoung2000/packages_apps_Settings" path="packages/apps/Settings" optional="true" />
+  <project name="austineyoung2000/packages_apps_Settings" path="packages/apps/Settings"
+           remote="github" revision="b77831e172e7ddcbed1fcfa6c6229036f5e76028"
+           upstream="refs/heads/nx809j-rr17" groups="pdk-fs,pdk-cw-tvc,sysui-studio" />
+  <!-- This overlay is solely for NX809J; never install in Pixel workspaces. -->
+  <remove-project name="frameworks_base" path="frameworks/base" optional="true" />
+  <remove-project name="austineyoung2000/frameworks_base" path="frameworks/base" optional="true" />
+  <project name="austineyoung2000/frameworks_base" path="frameworks/base"
+           remote="github" revision="b3197a09902ee61b3c1e25f34b7ea907d574dfa6"
+           upstream="refs/heads/nx809j-rr17" groups="pdk-cw-fs,pdk-fs,sysui-studio" />
+</manifest>

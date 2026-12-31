@@ -49,7 +49,7 @@ final class TriggerProfiles {
     }
 
     /** A package came to the front. Anything that is not a game leaves the positions alone. */
-    static void onForeground(Context ctx, String pkg) {
+    static synchronized void onForeground(Context ctx, String pkg) {
         if (!games(ctx).contains(pkg)) return;
         if (!pkg.equals(lastGame(ctx))) prefs(ctx).edit().putString(KEY_LAST_GAME, pkg).apply();
         push(ctx, pkg);
@@ -92,13 +92,26 @@ final class TriggerProfiles {
         return get(ctx, pkg, false) != null || get(ctx, pkg, true) != null;
     }
 
-    static void save(Context ctx, String pkg, boolean land, int[] v) {
+    static synchronized void save(Context ctx, String pkg, boolean land, int[] v) {
         prefs(ctx).edit().putString(key(pkg, land), join(v)).apply();
         push(ctx, current(ctx, pkg));
     }
 
+    /** Called only by the private Game Space provider after session/backend validation. */
+    static synchronized String saveFromGameSpace(Context ctx, String pkg, boolean land,
+            int[] v, boolean applyNow) {
+        if (!pkg.equals(lastGame(ctx)) || !NativeTriggerCoordinates.valid(v)) return "unavailable";
+        if (!prefs(ctx).edit().putString(key(pkg, land), join(v)).commit()) return "unavailable";
+        if (!applyNow) return "saved_profile";
+        push(ctx, pkg);
+        for (int i = 0; i < AXES.length; i++) {
+            if (Prop.getInt(prop(i, land), -1) != v[i]) return "saved_profile";
+        }
+        return "saved_live";
+    }
+
     /** Forget a game's own positions, so it uses the default set again. */
-    static void clear(Context ctx, String pkg) {
+    static synchronized void clear(Context ctx, String pkg) {
         prefs(ctx).edit().remove(key(pkg, false)).remove(key(pkg, true)).apply();
         push(ctx, current(ctx, pkg));
     }

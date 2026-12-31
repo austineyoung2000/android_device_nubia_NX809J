@@ -111,6 +111,12 @@
             <meta-data android:name="com.android.settings.order" android:value="-135" />
         </activity>
 
+        <!-- Same-system-UID RR Game Space only. No external or root-facing API. -->
+        <provider
+            android:name=".NativeTriggerProfilesProvider"
+            android:authorities="com.nubia.rmcontrol.native_trigger_profiles"
+            android:exported="false" />
+
         <!-- Quick Settings tiles -->
         <service
             android:name=".LoudnessTile"

@@ -1,36 +1,29 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Resurrected Remix 17 / Android 17 — RedMagic 11 Pro (NX809J / canoe).
-  11.5.9 GB + ODM V3 + native V5 deep-audit baseline (device-tested).
-  Earlier 11.5.6 V5 hybrid is historical; these latest fixes were tested on 11.5.9.
-
+  11.5.9 Global + ODM V3 + native SM8850 V6, retaining the tested V5 baseline.
   Install ONE copy as .repo/local_manifests/zz-nx809j-rr17.xml.
   manifest/nx809j.xml and manifest/nx809j-rr17.xml are identical aliases.
   Base: ResurrectedRemixOS/manifest, branch rr-17.0.
-  NX809J production promotion of the 2026-12-30 booted dual-control build.
-  Original RedMagicControl + independent Toolbox coexist as dual Settings cards.
-  Includes the reviewed NX809J hardware parity bridge, game lifecycle and software hooks.
-  Battery V4 source, stock statusbar and UDC Island remain the baseline.
-  This is a source promotion, not a new runtime certification. Preserve the reviewed R2
-  packaging flow, exact V5.1 recovery image and original validation requirements.
-  NX809J stock status bar + UDC Island atop software-only battery V4.
-  2026-12-29 signed UPDATE booted; maintainer approved source promotion after
-  hands-on testing and 20-sample battery regression. Recovery percentage remains
-  physically unverified; USB input power and missing kernel CAS remain limitations.
-  Kernel, V5 display pins, stock-derived firmware and vendor are unchanged.
-  Preserve the exact V5.1 recovery image via the reviewed R2 packaging workflow.
-  Use the verified 11.5.9 V5 UPDATE packager, including the QAPE, display ABI
-  and pump-only vendor CIL overlays; then run deep-audit/parity/repack.py on the final hybrid
-  plus exact ODM V3 BEFORE signing. Source sync alone does not apply packed images.
-  Do not release unless the new receipt and signed artifact verification agree.
-  Never install in a Pixel workspace; no upstream RR branch changes.
-  The RR-based NX809J Settings branch supplies the device-only refresh-rate picker.
-  Core selects the validated NX809J-only display ABI fix atop V5; HAL and interface retain V5 pins.
-  Mainline vendor selects the reviewed QAPE seccomp fix; stock base and ODM V3 are retained.
-  Frameworks includes NX809J-gated haptics and audio/DSP deep-audit fixes.
-  AOD indication behavior is unchanged; no generic or Pixel branch promotion.
-  Select the exact audited 11.5.9 hybrid and preserve the guarded resolution XML.
-  Verify all eight source-built V5 binaries against target-files and the signed OTA.
+
+  Promoted 2026-12-31 after maintainer's selective vendor/system_ext tests:
+  - V6 rounded-corner fallback/retry (stock-first; High mode only).
+  - Resolution-aware UDC mask geometry at Max and High.
+  - Native Game Space shoulder editor, per-game RMC hardware profiles and RGB swatches.
+  Original dual Settings cards, standalone Toolbox compatibility, battery V4,
+  stock statusbar, QAPE, charging/pump ownership and hardware parity are retained.
+  GameSpace is pinned to the exact reviewed RR base; apply the device-tree patch
+  patches/gamespace/apply.sh after sync and before building NX809J. Reverse the
+  patch before building any other device. No common RR GameSpace branch is changed.
+
+  Keep all stock-derived vendor/ODM, kernel, HAL and interface pins intact.
+  Preserve the exact V5.1 recovery image and original signing/validation flow.
+  Use V6-aware packaging with exact QAPE, pump and parity overlays and ODM V3;
+  the OLD V5-only production packaging kit must not be used unmodified.
+  Verify all eight native display modules, final donor metadata, APKs and signed
+  payload before release. Source promotion is not a new full OTA/runtime certification.
+  Original strict neverallow baseline limitations and recovery percentage caveats remain.
+  Never install this local manifest in a Pixel or OnePlus workspace.
 -->
 <manifest>
   <project name="austineyoung2000/android_device_nubia_NX809J"
@@ -43,7 +36,7 @@
   <remove-project name="hardware_qcom-caf_sm8850_display_core" />
   <project name="austineyoung2000/hardware_qcom-caf_sm8850_display_core"
            path="hardware/qcom-caf/sm8850/display/core" remote="github"
-           revision="48f18d2b79bcc2f38bdd3a8043169691854e7d5d" upstream="refs/heads/nx809j-rr17" groups="qcom" />
+           revision="a9e4d87cd1fe250262bdb931e411061fa9b67c87" upstream="refs/heads/nx809j-rr17" groups="qcom" />
   <remove-project name="hardware_qcom-caf_sm8850_display_hal" />
   <project name="austineyoung2000/hardware_qcom-caf_sm8850_display_hal"
            path="hardware/qcom-caf/sm8850/display/hal" remote="github"
@@ -63,4 +56,7 @@
   <project name="austineyoung2000/frameworks_base" path="frameworks/base"
            remote="github" revision="b3197a09902ee61b3c1e25f34b7ea907d574dfa6"
            upstream="refs/heads/nx809j-rr17" groups="pdk-cw-fs,pdk-fs,sysui-studio" />
+  <!-- NX809J-only: the exact upstream base for the tested device-local GameSpace patch. -->
+  <extend-project name="packages_apps_GameSpace" path="packages/apps/GameSpace"
+                  revision="b82e5a8df2062c6d02a4d5d27ef7731bf23e32c6" upstream="refs/heads/rr-17.0" />
 </manifest>

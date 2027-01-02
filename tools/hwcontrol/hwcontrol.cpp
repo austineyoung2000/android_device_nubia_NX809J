@@ -124,6 +124,10 @@ constexpr size_t kTempWindow = 7;   // polls, 2 s apart
 int steadyTempC(int now) {
     static int ring[kTempWindow];
     static size_t next = 0, filled = 0;
+    if (now < 0) {
+        next = filled = 0;
+        return -1;
+    }
     ring[next] = now;
     next = (next + 1) % kTempWindow;
     if (filled < kTempWindow) filled++;
@@ -170,10 +174,14 @@ int main() {
     LOG(INFO) << "hwcontrol: started (NX809J request arbiter)";
     if (GetProperty(kQuietProp, "").empty()) SetProperty(kQuietProp, "0");
     int lastCurve = 0;
+    int lastSleepCurve = 0;
     bool gameBefore = false;
     int cooldownTicks = 0;
     for (;;) {
         using android::base::GetIntProperty;
+        const bool idle = GetBoolProperty("sys.rm.screen_idle", false);
+        const bool idleEnabled = GetBoolProperty("persist.sys.rm.screen_idle_cooling", true);
+        const bool thermalIdle = idle && idleEnabled;
         const bool perf = GetBoolProperty("sys.rm.game_perf", false);
         const bool gameEnabled = GetBoolProperty("persist.sys.rm.gamecool", true);
         const bool game = perf && gameEnabled;
@@ -183,7 +191,7 @@ int main() {
             cooldownTicks = GetIntProperty("persist.sys.rm.gameperf.cooldown_max_s", 120, 0, 600) / 2;
         }
         gameBefore = game;
-        if (cooldownTicks > 0) {
+        if (cooldownTicks > 0 && !thermalIdle) {
             const int skin = ReadSkinTempC();
             const int target = GetIntProperty("persist.sys.rm.gameperf.cooldown_c", 39, 20, 90);
             if (skin < 0 || skin <= target) cooldownTicks = 0;
@@ -196,24 +204,42 @@ int main() {
         const bool gameAuto = gameCooling && gameFan == "auto";
         const bool chargeAuto = charge == 2;
         const bool anyAuto = userAuto || gameAuto || chargeAuto;
-        if (anyAuto) {
+        bool thermalValid = false;
+        if (thermalIdle) {
+            // No thermal-zone reads while the screen sleeps. RedMagicControl
+            // updates these volatile values only from existing battery broadcasts
+            // and the Android thermal-status callback. No alarm or new poller.
+            const int batteryDeciC = GetIntProperty("sys.rm.screen_battery_temp", -1000);
+            const int thermalStatus = GetIntProperty("sys.rm.screen_thermal_status", -1);
+            const auto sleep = nx809j::sleepThermal(batteryDeciC, thermalStatus, lastSleepCurve);
+            thermalValid = sleep.valid;
+            lastSleepCurve = sleep.level;
+            lastCurve = 0;
+            steadyTempC(-1);
+        } else if (anyAuto) {
+            lastSleepCurve = 0;
+            // Preserve the original screen-on automatic fan curve.
             int c = steadyTempC(readMaxTempC());
             int lvl = curveLevel(c);
             if (lastCurve > 0 && lvl < lastCurve && c > kLevelMinC[lastCurve] - kDownMarginC)
                 lvl = lastCurve;
             lastCurve = lvl;
         } else {
-            lastCurve = 0;
+            lastCurve = lastSleepCurve = 0;
+            steadyTempC(-1);
         }
-        const auto effective = nx809j::arbitrate(
+        const int curve = thermalIdle ? lastSleepCurve : lastCurve;
+        const auto requested = nx809j::arbitrate(
             userAuto, GetIntProperty("persist.sys.fan.level", 0, 0, 5),
             GetIntProperty("persist.sys.cooling.level", 0, 0, 3) > 0,
-            lastCurve, charge,
+            curve, charge,
             GetIntProperty("persist.sys.rm.chargecool.fan", 3, 0, 5),
             GetIntProperty("persist.sys.rm.chargecool.floor", 2, 0, 5),
             gameCooling, gameAuto,
             GetIntProperty("persist.sys.rm.gamecool.fan", 0, 0, 5),
             GetIntProperty("persist.sys.rm.gamecool.floor", 2, 0, 5));
+        const auto effective = nx809j::screenIdleCooling(
+            requested, idleEnabled, idle, thermalValid, curve);
         auto publish = [](const char* key, const std::string& value) {
             if (GetProperty(key, "") != value && !SetProperty(key, value))
                 LOG(WARNING) << "hwcontrol: property publish failed: " << key;

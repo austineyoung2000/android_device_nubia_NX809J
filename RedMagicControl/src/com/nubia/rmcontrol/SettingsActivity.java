@@ -68,13 +68,21 @@ public class SettingsActivity extends Activity {
         fanLevelRow(cooling, "Cooling fan");
         levelRow(cooling, "Liquid cooling pump", CoolingTile.PROP_LEVEL,
                 new String[]{"Off", "On"}, false);
+        rmSwitch(cooling, "Temperature-only cooling while screen is off",
+                "persist.sys.rm.screen_idle_cooling", true);
+        note(cooling, "When the main screen is off or on Always-on Display, the fan and pump "
+                + "pause when cool and restart using Android battery temperature and thermal status events. "
+                + "Your manual, gaming and charging selections resume on wake. "
+                + "If temperature is unavailable, active cooling requests are not suppressed.");
         header(battery, "Charging cooling");
         chargeCoolSwitch(battery, "Cool while fast charging");
         chargeFanLevelRow(battery, "Fan speed while charging");
         note(battery, "Fast charging is the one time this phone gets hot with nobody holding it, so "
                 + "charging turns the cooling on by itself: the liquid pump runs, and the fan runs "
                 + "at whatever speed you pick here. On \"Auto\" the fan follows the same temperature "
-                + "curve as the Cooling fan setting instead of sitting at one fixed speed.");
+                + "curve as the Cooling fan setting instead of sitting at one fixed speed. "
+                + "With temperature-only screen-off cooling enabled, the temperature curve "
+                + "and Android thermal status control when this request pauses while the display sleeps.");
         rmSwitch(cooling, "Fan ring RGB while auto fan runs", "persist.sys.rm.fan_rgb_follow", true);
         note(cooling, "Lights the fan ring whenever the automatic fan is actually spinning, so the "
                 + "ring tells you the phone is cooling itself. It uses the fan ring's own colour "
@@ -90,7 +98,8 @@ public class SettingsActivity extends Activity {
         note(gaming, "This only controls the extra cooling while you are gaming. It does not turn "
                 + "the fan off: \"Cooling fan\" in the Cooling page is the main control and is "
                 + "set to Auto out of the box, so the phone still cools itself by temperature. Set "
-                + "that one to Off if you want the fan silent.");
+                + "that one to Off if you want the fan silent while the display is on. "
+                + "Screen-off temperature-only cooling can still start the fan and pump when hot.");
         gpuProfileRow(gaming);
         gameTouchRateRow(gaming);
         gppSection(gaming);

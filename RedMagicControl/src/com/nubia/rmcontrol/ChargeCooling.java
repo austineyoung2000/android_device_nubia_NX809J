@@ -66,8 +66,10 @@ final class ChargeCooling {
 
     static void start(Context ctx) {
         sBm = ctx.getSystemService(BatteryManager.class);
+        ScreenThermals.start(ctx);
         final BroadcastReceiver rx = new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
+                ScreenThermals.onBatteryChanged(i);
                 LevelTiles.pollFan();
                 final int status = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
                 evaluate(status == BatteryManager.BATTERY_STATUS_CHARGING
